@@ -104,7 +104,7 @@ pub fn generate(allocator: std.mem.Allocator, in: Inputs) ![]u8 {
         .vulkan, .auto => vulkan_feature_line,
     };
 
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\<?xml version="1.0" encoding="utf-8"?>
         \\<manifest xmlns:android="http://schemas.android.com/apk/res/android"
         \\    package="{s}"
@@ -157,7 +157,7 @@ pub fn generate(allocator: std.mem.Allocator, in: Inputs) ![]u8 {
 /// XML-escaped by `xmlEscape`.
 fn androidString(allocator: std.mem.Allocator, text: []const u8) ![]const u8 {
     const sigil = text.len > 0 and (text[0] == '@' or text[0] == '?');
-    if (!sigil and std.mem.indexOfAny(u8, text, "\\'\"") == null) return text;
+    if (!sigil and std.mem.findAny(u8, text, "\\'\"") == null) return text;
     var out: std.ArrayList(u8) = .empty;
     if (sigil) try out.append(allocator, '\\');
     for (text) |ch| {
@@ -173,7 +173,7 @@ fn androidString(allocator: std.mem.Allocator, text: []const u8) ![]const u8 {
 /// so every manifest the CLI could build is byte-identical. The result
 /// is allocated in `allocator` (the caller's arena).
 fn xmlEscape(allocator: std.mem.Allocator, text: []const u8) ![]const u8 {
-    if (std.mem.indexOfAny(u8, text, "&<>\"'") == null) return text;
+    if (std.mem.findAny(u8, text, "&<>\"'") == null) return text;
     var out: std.ArrayList(u8) = .empty;
     for (text) |ch| switch (ch) {
         '&' => try out.appendSlice(allocator, "&amp;"),
@@ -251,10 +251,10 @@ test "explicit gles reproduces the CLI's manifest plus only the gles renderer me
     // gles is written too: the runtime never guesses.
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, xml, gles_meta_line));
     // The meta-data is the first child of <application>, not in <activity>.
-    const app_open_end = std.mem.indexOfPos(u8, xml, std.mem.indexOf(u8, xml, "<application").?, ">\n").?;
-    try std.testing.expectEqual(app_open_end + 2, std.mem.indexOf(u8, xml, gles_meta_line).?);
+    const app_open_end = std.mem.findPos(u8, xml, std.mem.find(u8, xml, "<application").?, ">\n").?;
+    try std.testing.expectEqual(app_open_end + 2, std.mem.find(u8, xml, gles_meta_line).?);
     // No Vulkan feature with gles (D7).
-    try std.testing.expect(std.mem.indexOf(u8, xml, "vulkan") == null);
+    try std.testing.expect(std.mem.find(u8, xml, "vulkan") == null);
     // Otherwise byte-identical to the CLI's manifest.
     const stripped = try std.mem.replaceOwned(u8, a, xml, gles_meta_line, "");
     try std.testing.expectEqualStrings(fp_manifest, stripped);
@@ -272,7 +272,7 @@ test "vulkan and auto add the optional Vulkan 1.1 feature and keep GLES 3.0 requ
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, xml, feature));
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, xml, gles_feature));
         // Top-level, right after the GLES feature (outside <application>).
-        try std.testing.expect(std.mem.indexOf(u8, xml, gles_feature ++ vulkan_feature_line) != null);
+        try std.testing.expect(std.mem.find(u8, xml, gles_feature ++ vulkan_feature_line) != null);
         const meta = "        <meta-data android:name=\"" ++ renderer_meta_name ++ "\" android:value=\"" ++ @tagName(renderer) ++ "\" />\n";
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, xml, meta));
         // Only those two lines differ from the gles manifest.
@@ -321,7 +321,7 @@ test "explicit gles in providers/android.json: the old manifest, no Vulkan featu
     const s = try settings_mod.parse(a, "{\"schema_version\": 1, \"package_name\": \"com.labelle.flying_platform\", \"renderer\": \"gles\"}", &diag);
     try std.testing.expectEqual(settings_mod.Renderer.gles, s.renderer);
     const xml = try generate(a, inputsFromSettings(s));
-    try std.testing.expect(std.mem.indexOf(u8, xml, "vulkan") == null);
+    try std.testing.expect(std.mem.find(u8, xml, "vulkan") == null);
     const stripped = try std.mem.replaceOwned(u8, a, xml, gles_meta_line, "");
     try std.testing.expectEqualStrings(fp_manifest, stripped);
 }
@@ -331,11 +331,11 @@ test "omits android:debuggable unless the settings opt in (#737)" {
     defer arena.deinit();
     const a = arena.allocator();
     const release = try generate(a, base);
-    try std.testing.expect(std.mem.indexOf(u8, release, "debuggable") == null);
+    try std.testing.expect(std.mem.find(u8, release, "debuggable") == null);
     const debuggable = try generate(a, with("debuggable", true));
     // On <application>, not on <activity>: `wrap.<package>` is honoured per
     // APPLICATION, and `run-as` keys off the application flag too.
-    try std.testing.expect(std.mem.indexOf(u8, debuggable, "<application android:hasCode=\"true\" android:label=\"Test\" android:debuggable=\"true\">") != null);
+    try std.testing.expect(std.mem.find(u8, debuggable, "<application android:hasCode=\"true\" android:label=\"Test\" android:debuggable=\"true\">") != null);
     // The only difference is that one attribute — nothing else drifts.
     const stripped = try std.mem.replaceOwned(u8, a, debuggable, " android:debuggable=\"true\"", "");
     try std.testing.expectEqualStrings(release, stripped);
@@ -345,17 +345,17 @@ test "omits the theme attribute when immersive_mode is false" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const xml = try generate(arena.allocator(), base);
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:theme=") == null);
+    try std.testing.expect(std.mem.find(u8, xml, "android:theme=") == null);
 }
 
 test "adds the NoTitleBar.Fullscreen theme on <activity> when immersive_mode is true" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const xml = try generate(arena.allocator(), with("immersive_mode", true));
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\"") != null);
-    const activity_start = std.mem.indexOf(u8, xml, "<activity") orelse return error.TestUnexpectedResult;
-    const activity_open_end = std.mem.indexOfPos(u8, xml, activity_start, ">") orelse return error.TestUnexpectedResult;
-    const theme_idx = std.mem.indexOf(u8, xml, "android:theme=") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.find(u8, xml, "android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\"") != null);
+    const activity_start = std.mem.find(u8, xml, "<activity") orelse return error.TestUnexpectedResult;
+    const activity_open_end = std.mem.findPos(u8, xml, activity_start, ">") orelse return error.TestUnexpectedResult;
+    const theme_idx = std.mem.find(u8, xml, "android:theme=") orelse return error.TestUnexpectedResult;
     try std.testing.expect(theme_idx > activity_start and theme_idx < activity_open_end);
 }
 
@@ -363,7 +363,7 @@ test "advertises the gamepad as an optional feature" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const xml = try generate(arena.allocator(), base);
-    try std.testing.expect(std.mem.indexOf(u8, xml, "<uses-feature android:name=\"android.hardware.gamepad\" android:required=\"false\" />") != null);
+    try std.testing.expect(std.mem.find(u8, xml, "<uses-feature android:name=\"android.hardware.gamepad\" android:required=\"false\" />") != null);
 }
 
 test "points <application> at the staged launcher icon" {
@@ -372,9 +372,9 @@ test "points <application> at the staged launcher icon" {
     const xml = try generate(arena.allocator(), with("has_launcher_icon", true));
     // On <application>, not <activity>: an activity-level icon shows in the
     // task switcher but leaves the launcher on the stock robot (cli#340).
-    const app_start = std.mem.indexOf(u8, xml, "<application") orelse return error.TestUnexpectedResult;
-    const app_open_end = std.mem.indexOfPos(u8, xml, app_start, ">") orelse return error.TestUnexpectedResult;
-    const icon_idx = std.mem.indexOf(u8, xml, "android:icon=\"@mipmap/ic_launcher\"") orelse return error.TestUnexpectedResult;
+    const app_start = std.mem.find(u8, xml, "<application") orelse return error.TestUnexpectedResult;
+    const app_open_end = std.mem.findPos(u8, xml, app_start, ">") orelse return error.TestUnexpectedResult;
+    const icon_idx = std.mem.find(u8, xml, "android:icon=\"@mipmap/ic_launcher\"") orelse return error.TestUnexpectedResult;
     try std.testing.expect(icon_idx > app_start and icon_idx < app_open_end);
 }
 
@@ -382,8 +382,8 @@ test "omits android:icon when no icon was staged" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const xml = try generate(arena.allocator(), base);
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:icon=") == null);
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:hasCode=\"true\"") != null);
+    try std.testing.expect(std.mem.find(u8, xml, "android:icon=") == null);
+    try std.testing.expect(std.mem.find(u8, xml, "android:hasCode=\"true\"") != null);
 }
 
 test "maps every Orientation to its android:screenOrientation value" {
@@ -396,7 +396,7 @@ test "maps every Orientation to its android:screenOrientation value" {
         .{ settings_mod.Orientation.all, "unspecified" },
     }) |case| {
         const xml = try generate(arena.allocator(), with("orientation", case[0]));
-        try std.testing.expect(std.mem.indexOf(u8, xml, "android:screenOrientation=\"" ++ case[1] ++ "\"") != null);
+        try std.testing.expect(std.mem.find(u8, xml, "android:screenOrientation=\"" ++ case[1] ++ "\"") != null);
     }
 }
 
@@ -407,7 +407,7 @@ test "versionCode and versionName are stamped from the inputs" {
     in.version_code = 42;
     in.version_name = "2.3.1";
     const xml = try generate(arena.allocator(), in);
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:versionCode=\"42\"\n    android:versionName=\"2.3.1\">") != null);
+    try std.testing.expect(std.mem.find(u8, xml, "android:versionCode=\"42\"\n    android:versionName=\"2.3.1\">") != null);
 }
 
 test "attribute text is XML-escaped; plain text is untouched" {
@@ -415,7 +415,7 @@ test "attribute text is XML-escaped; plain text is untouched" {
     defer arena.deinit();
     const a = arena.allocator();
     const xml = try generate(a, with("app_name", "Tom & Jerry <3"));
-    try std.testing.expect(std.mem.indexOf(u8, xml, "android:label=\"Tom &amp; Jerry &lt;3\"") != null);
+    try std.testing.expect(std.mem.find(u8, xml, "android:label=\"Tom &amp; Jerry &lt;3\"") != null);
     const plain = "Flying Platform";
     try std.testing.expect((try xmlEscape(a, plain)).ptr == plain.ptr);
 }
@@ -437,11 +437,11 @@ test "app_name and version_name are Android string literals: sigils, quotes and 
     };
     for (cases) |c| {
         const label = try generate(a, with("app_name", c[0]));
-        const want_label = try std.fmt.allocPrint(a, "android:label=\"{s}\"", .{c[1]});
-        try std.testing.expect(std.mem.indexOf(u8, label, want_label) != null);
+        const want_label = try a.print("android:label=\"{s}\"", .{c[1]});
+        try std.testing.expect(std.mem.find(u8, label, want_label) != null);
         const version = try generate(a, with("version_name", c[0]));
-        const want_version = try std.fmt.allocPrint(a, "android:versionName=\"{s}\">", .{c[1]});
-        try std.testing.expect(std.mem.indexOf(u8, version, want_version) != null);
+        const want_version = try a.print("android:versionName=\"{s}\">", .{c[1]});
+        try std.testing.expect(std.mem.find(u8, version, want_version) != null);
     }
     // A normal name is untouched (the FP manifest test above stays byte-identical).
     const plain = "Flying Platform";

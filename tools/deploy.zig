@@ -30,7 +30,7 @@ pub fn parseArgs(args: []const []const u8) !Options {
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        const eq = std.mem.indexOfScalar(u8, arg, '=');
+        const eq = std.mem.findScalar(u8, arg, '=');
         const flag = if (eq) |e| arg[0..e] else arg;
         const known = [_][]const u8{ "--tag", "--channel", "--notes-file", "--apk" };
         for (known) |k| {
@@ -77,7 +77,7 @@ pub fn ghArgv(a: std.mem.Allocator, o: Options, apk: []const u8, label: []const 
     const tag = o.tag.?;
     const channel = o.channel orelse if (deploy_cfg) |d| d.channel else .stable;
     var argv: std.ArrayList([]const u8) = .empty;
-    try argv.appendSlice(a, &.{ "gh", "release", "create", tag, apk, "--title", try std.fmt.allocPrint(a, "{s} {s}", .{ label, tag }) });
+    try argv.appendSlice(a, &.{ "gh", "release", "create", tag, apk, "--title", try a.print("{s} {s}", .{ label, tag }) });
     if (deploy_cfg) |d| try argv.appendSlice(a, &.{ "--repo", d.repo });
     if (channel != .stable) try argv.append(a, "--prerelease");
     if (o.notes_file) |f| {

@@ -205,7 +205,7 @@ pub fn yuv420ToRgbaMatrix(
     const base = height / thread_count;
     const extra = height % thread_count; // first `extra` chunks get one more row
 
-    var threads: [8]?std.Thread = .{null} ** 8;
+    var threads: [8]?std.Thread = @splat(null);
     var spawned: u32 = 0;
     var start: u32 = 0;
     var t: u32 = 0;

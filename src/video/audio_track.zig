@@ -36,7 +36,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const is_android = builtin.abi == .android or builtin.abi == .androideabi;
+const is_android = builtin.target.abi == .android or builtin.target.abi == .androideabi;
 
 const OUT_RATE: u32 = 48000;
 const OUT_CHANNELS: u32 = 2;

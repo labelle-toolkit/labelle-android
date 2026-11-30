@@ -79,7 +79,7 @@ pub const default_renderer: Renderer = .auto;
 /// `"gles", "vulkan", "auto"`, for the rejection message.
 const renderer_values = blk: {
     var text: []const u8 = "";
-    for (std.meta.fieldNames(Renderer), 0..) |name, i| {
+    for (@typeInfo(Renderer).@"enum".field_names, 0..) |name, i| {
         text = text ++ (if (i == 0) "" else ", ") ++ "\"" ++ name ++ "\"";
     }
     break :blk text;
@@ -169,7 +169,7 @@ pub fn validate(a: std.mem.Allocator, s: Settings, diag: *Diagnostic) Error!void
     if (s.abis.len != 1 or !std.mem.eql(u8, s.abis[0], supported_abi))
         return fail(a, diag, "abis must be [\"{s}\"]: 64-bit ARM is the only ABI schema v1 packages", .{supported_abi});
     if (s.signing) |signing| {
-        if (signing.keystore.len == 0 or std.mem.indexOfScalar(u8, signing.keystore, 0) != null)
+        if (signing.keystore.len == 0 or std.mem.findScalar(u8, signing.keystore, 0) != null)
             return fail(a, diag, "signing.keystore must be a path", .{});
         try passwordSource(a, diag, "signing.store_password", signing.store_password);
         if (signing.key_alias) |alias| {
@@ -188,13 +188,13 @@ pub fn appName(s: Settings, project_title: []const u8) []const u8 {
 }
 
 fn fail(a: std.mem.Allocator, diag: *Diagnostic, comptime fmt: []const u8, args: anytype) Error {
-    diag.message = try std.fmt.allocPrint(a, fmt, args);
+    diag.message = try a.print(fmt, args);
     return error.InvalidSettings;
 }
 
 fn isField(comptime T: type, key: []const u8) bool {
-    inline for (std.meta.fields(T)) |field| {
-        if (std.mem.eql(u8, field.name, key)) return true;
+    inline for (@typeInfo(T).@"struct".field_names) |name| {
+        if (std.mem.eql(u8, name, key)) return true;
     }
     return false;
 }
@@ -207,7 +207,7 @@ fn passwordSource(a: std.mem.Allocator, diag: *Diagnostic, key: []const u8, valu
     }
     if (std.mem.startsWith(u8, value, "file:")) {
         const path = value[5..];
-        if (path.len != 0 and std.mem.indexOfScalar(u8, path, 0) == null) return;
+        if (path.len != 0 and std.mem.findScalar(u8, path, 0) == null) return;
         return fail(a, diag, "{s}: 'file:' must name a file", .{key});
     }
     if (std.mem.startsWith(u8, value, "pass:"))
@@ -246,7 +246,7 @@ fn displayText(value: []const u8) bool {
 }
 
 fn githubRepo(value: []const u8) bool {
-    const slash = std.mem.indexOfScalar(u8, value, '/') orelse return false;
+    const slash = std.mem.findScalar(u8, value, '/') orelse return false;
     const owner = value[0..slash];
     const name = value[slash + 1 ..];
     if (owner.len == 0 or name.len == 0) return false;
@@ -385,7 +385,7 @@ test "every rejection names its reason" {
             std.debug.print("accepted: {s}\n", .{case.json});
             return error.TestUnexpectedResult;
         } else |err| try std.testing.expectEqual(error.InvalidSettings, err);
-        if (std.mem.indexOf(u8, diag.message, case.reason) == null) {
+        if (std.mem.find(u8, diag.message, case.reason) == null) {
             std.debug.print("case {s}\n  expected reason containing '{s}', got '{s}'\n", .{ case.json, case.reason, diag.message });
             return error.TestUnexpectedResult;
         }

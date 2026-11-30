@@ -86,7 +86,7 @@ fn passwordSource(
             std.debug.print("labelle-android: {s} names the file {s}, which does not exist\n", .{ key, path });
             return error.SigningPasswordUnavailable;
         };
-        return std.fmt.allocPrint(a, "file:{s}", .{path});
+        return a.print("file:{s}", .{path});
     }
     // settings.validate admits nothing else.
     return error.InvalidSigningPassword;
@@ -108,7 +108,7 @@ pub fn labelleHome(a: std.mem.Allocator, env: *const sdk.Env, cwd: []const u8) !
         if (std.fs.path.isAbsolute(home)) return a.dupe(u8, home);
         return std.fs.path.resolve(a, &.{ cwd, home });
     }
-    const home_var = if (builtin.os.tag == .windows) "USERPROFILE" else "HOME";
+    const home_var = if (builtin.target.os.tag == .windows) "USERPROFILE" else "HOME";
     const home = sdk.envValue(env, home_var) orelse {
         std.debug.print("labelle-android: cannot find the debug keystore: set LABELLE_HOME or {s}\n", .{home_var});
         return error.NoHomeDirectory;
@@ -223,9 +223,9 @@ test "configured signing: sources pass through, relative paths resolve, values a
     try std.testing.expect(!r.is_debug);
     try std.testing.expectEqualStrings(try std.fs.path.join(a, &.{ root, "keys", "release.jks" }), r.keystore);
     try std.testing.expectEqualStrings("env:FP_KS_PASS", r.keystore_pass);
-    try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "file:{s}", .{try std.fs.path.join(a, &.{ root, "keys", "key.pass" })}), r.key_pass.?);
+    try std.testing.expectEqualStrings(try a.print("file:{s}", .{try std.fs.path.join(a, &.{ root, "keys", "key.pass" })}), r.key_pass.?);
     const argv = try apksignerArgv(a, "apksigner", r, "o", "i");
-    for (argv) |arg| try std.testing.expect(std.mem.indexOf(u8, arg, "hunter2") == null);
+    for (argv) |arg| try std.testing.expect(std.mem.find(u8, arg, "hunter2") == null);
 }
 
 test "configured signing: an unset env var or a missing file is refused" {
@@ -255,12 +255,12 @@ test "debug keystore path: LABELLE_HOME, else ~/.labelle (the CLI's cache root)"
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const root = if (builtin.os.tag == .windows) "C:\\p" else "/p";
+    const root = if (builtin.target.os.tag == .windows) "C:\\p" else "/p";
     var env = sdk.Env.init(a);
     try std.testing.expectError(error.NoHomeDirectory, labelleHome(a, &env, root));
-    try env.put(if (builtin.os.tag == .windows) "USERPROFILE" else "HOME", root);
+    try env.put(if (builtin.target.os.tag == .windows) "USERPROFILE" else "HOME", root);
     try std.testing.expectEqualStrings(try std.fs.path.join(a, &.{ root, ".labelle" }), try labelleHome(a, &env, root));
-    const abs_home = if (builtin.os.tag == .windows) "C:\\lh" else "/lh";
+    const abs_home = if (builtin.target.os.tag == .windows) "C:\\lh" else "/lh";
     try env.put("LABELLE_HOME", abs_home);
     try std.testing.expectEqualStrings(abs_home, try labelleHome(a, &env, root));
     try env.put("LABELLE_HOME", "rel");

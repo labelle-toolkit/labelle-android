@@ -71,14 +71,14 @@ pub fn main(init: std.process.Init) !u8 {
         var text = line.written();
         if (extra.items.len != 0) {
             // Splice extra `"key": value` pairs before the closing brace.
-            text = try std.fmt.allocPrint(a, "{s},{s}}}", .{ text[0 .. text.len - 1], extra.items });
+            text = try a.print("{s},{s}}}", .{ text[0 .. text.len - 1], extra.items });
         }
         // Read access too: Windows needs it to query the length.
         var file = std.Io.Dir.cwd().openFile(io, log_path, .{ .mode = .read_write }) catch
             try std.Io.Dir.cwd().createFile(io, log_path, .{ .read = true, .truncate = false });
         defer file.close(io);
         const end = try file.length(io);
-        try file.writePositionalAll(io, try std.fmt.allocPrint(a, "{s}\n", .{text}), end);
+        try file.writePositionalAll(io, try a.print("{s}\n", .{text}), end);
     }
     return code;
 }
@@ -193,7 +193,7 @@ fn addTree(a: std.mem.Allocator, io: std.Io, dir: []const u8, prefix: []const u8
         const rel = try a.dupe(u8, e.path);
         std.mem.replaceScalar(u8, rel, '\\', '/');
         try entries.append(a, .{
-            .name = try std.fmt.allocPrint(a, "{s}/{s}", .{ prefix, rel }),
+            .name = try a.print("{s}/{s}", .{ prefix, rel }),
             .data = try read(a, io, try std.fs.path.join(a, &.{ dir, e.path })),
         });
     }
@@ -242,7 +242,7 @@ fn zip(a: std.mem.Allocator, entries: []const Entry) ![]u8 {
 
 /// The entries of a zip `zip` wrote.
 fn unzip(a: std.mem.Allocator, bytes: []const u8) ![]Entry {
-    const eocd = std.mem.lastIndexOf(u8, bytes, "PK\x05\x06") orelse return error.NotAZip;
+    const eocd = std.mem.findLast(u8, bytes, "PK\x05\x06") orelse return error.NotAZip;
     const count = std.mem.readInt(u16, bytes[eocd + 10 ..][0..2], .little);
     var pos: usize = std.mem.readInt(u32, bytes[eocd + 16 ..][0..4], .little);
     var entries: std.ArrayList(Entry) = .empty;

@@ -105,17 +105,17 @@ pub const Stamp = struct {
 
     /// `<versionCode> <setting>`, or null if it does not fit `buf`.
     pub fn format(self: Stamp, buf: []u8) ?[]const u8 {
-        return std.fmt.bufPrint(buf, "{d} {s}", .{ self.version_code, self.setting }) catch null;
+        return std.mem.print(buf, "{d} {s}", .{ self.version_code, self.setting }) catch null;
     }
 
     /// Parse `<versionCode> <setting>` (trailing whitespace allowed). Null
     /// for anything else; `setting` borrows from `bytes`.
     pub fn parse(bytes: []const u8) ?Stamp {
         const trimmed = std.mem.trimEnd(u8, bytes, " \t\r\n");
-        const sp = std.mem.indexOfScalar(u8, trimmed, ' ') orelse return null;
+        const sp = std.mem.findScalar(u8, trimmed, ' ') orelse return null;
         const version_code = std.fmt.parseInt(i64, trimmed[0..sp], 10) catch return null;
         const setting = trimmed[sp + 1 ..];
-        if (setting.len == 0 or std.mem.indexOfAny(u8, setting, " \t\r\n") != null) return null;
+        if (setting.len == 0 or std.mem.findAny(u8, setting, " \t\r\n") != null) return null;
         return .{ .version_code = version_code, .setting = setting };
     }
 };
@@ -274,7 +274,7 @@ pub fn checkDirs(primary: anytype, secondary: ?@TypeOf(primary), current: Observ
 /// never leaves a malformed `name` (the tmp is removed on failure).
 fn writeAtomic(fs: anytype, name: []const u8, bytes: []const u8) bool {
     var tmp_buf: [64]u8 = undefined;
-    const tmp = std.fmt.bufPrint(&tmp_buf, "{s}.tmp", .{name}) catch return false;
+    const tmp = std.mem.print(&tmp_buf, "{s}.tmp", .{name}) catch return false;
     if (!fs.write(tmp, bytes) or !fs.rename(tmp, name)) {
         _ = fs.delete(tmp);
         return false;
@@ -467,7 +467,7 @@ const LibcFs = struct {
     }
 
     fn full(self: *const LibcFs, name: []const u8, buf: []u8) ?[:0]const u8 {
-        return std.fmt.bufPrintZ(buf, "{s}/{s}", .{ self.dir_buf[0..self.dir_len], name }) catch null;
+        return std.mem.printSentinel(buf, "{s}/{s}", .{ self.dir_buf[0..self.dir_len], name }, 0) catch null;
     }
 
     pub fn read(self: *const LibcFs, name: []const u8, buf: []u8) ReadResult {
@@ -563,9 +563,9 @@ fn versionCode(activity: *const anyopaque) ?i64 {
 /// that did get the JNI answer may have left there.
 fn siblingNoBackup(internal: []const u8, buf: []u8) ?[]const u8 {
     const trimmed = std.mem.trimEnd(u8, internal, "/");
-    const slash = std.mem.lastIndexOfScalar(u8, trimmed, '/') orelse return null;
+    const slash = std.mem.findScalarLast(u8, trimmed, '/') orelse return null;
     if (slash == 0) return null;
-    return std.fmt.bufPrint(buf, "{s}/no_backup", .{trimmed[0..slash]}) catch null;
+    return std.mem.print(buf, "{s}/no_backup", .{trimmed[0..slash]}) catch null;
 }
 
 /// The marker directories, resolved ONCE per process: `primary` is where

@@ -25,10 +25,15 @@ pub const Error = error{ InvalidProjectFile, OutOfMemory };
 
 /// Parse `project.labelle` source. The result borrows from `a`.
 pub fn parse(a: std.mem.Allocator, source: []const u8) Error!Identity {
-    const z = try a.dupeZ(u8, source);
-    return std.zon.parse.fromSliceAlloc(Identity, a, z, null, .{
+    const z = try a.dupeSentinel(u8, source, 0);
+    // Arena-owned by `a` (via `Options.arena`), like the result; never read.
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    return std.zon.parse.fromSlice(Identity, .{
+        .gpa = a,
+        .arena = a,
+        .source = z,
+        .diagnostics = &diagnostics,
         .ignore_unknown_fields = true,
-        .free_on_error = false,
     }) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.ParseZon => error.InvalidProjectFile,

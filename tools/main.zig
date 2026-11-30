@@ -293,24 +293,24 @@ test "routes mirror plugin.labelle" {
     var hooks: usize = 0;
     for (routes) |r| {
         const needle = switch (r.kind) {
-            .command => try std.fmt.allocPrint(a, ".name = \"{s}\", {s}", .{ r.id, tool }),
-            .hook => try std.fmt.allocPrint(a, ".id = \"{s}\", .step = .{s}, .target = \"{s}\", .when = .{s}, {s}", .{
+            .command => try a.print(".name = \"{s}\", {s}", .{ r.id, tool }),
+            .hook => try a.print(".id = \"{s}\", .step = .{s}, .target = \"{s}\", .when = .{s}, {s}", .{
                 r.id, @tagName(r.step.?), target, @tagName(r.phase.?), tool,
             }),
         };
         defer a.free(needle);
-        try std.testing.expect(std.mem.indexOf(u8, manifest, needle) != null);
+        try std.testing.expect(std.mem.find(u8, manifest, needle) != null);
         switch (r.kind) {
             .command => commands += 1,
             .hook => hooks += 1,
         }
     }
     // Nothing declared that the table does not route.
-    const declared = manifest[std.mem.indexOf(u8, manifest, ".commands = .{").?..];
+    const declared = manifest[std.mem.find(u8, manifest, ".commands = .{").?..];
     try std.testing.expectEqual(commands, std.mem.count(u8, declared, ".name = \""));
     try std.testing.expectEqual(hooks, std.mem.count(u8, declared, ".id = \""));
-    try std.testing.expect(std.mem.indexOf(u8, manifest, "studio") == null);
-    try std.testing.expect(std.mem.indexOf(u8, manifest, ".command_contract = \">=1.2.0 <1.4.1\"") != null);
+    try std.testing.expect(std.mem.find(u8, manifest, "studio") == null);
+    try std.testing.expect(std.mem.find(u8, manifest, ".command_contract = \">=1.2.0 <1.4.1\"") != null);
 }
 
 test "the vendored decoder is contract 1.4.0 and accepts its own fixtures" {

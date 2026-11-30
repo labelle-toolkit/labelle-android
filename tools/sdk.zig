@@ -24,13 +24,13 @@ pub fn toolFileName(buf: []u8, os: std.Target.Os.Tag, name: []const u8, kind: To
         .native_exe => ".exe",
         .script => ".bat",
     };
-    return std.fmt.bufPrint(buf, "{s}{s}", .{ name, suffix }) catch unreachable;
+    return std.mem.print(buf, "{s}{s}", .{ name, suffix }) catch unreachable;
 }
 
 /// `<dir>/<name>` with the host's executable suffix. Caller owns it.
 pub fn toolPath(a: std.mem.Allocator, dir: []const u8, name: []const u8, kind: ToolKind) ![]u8 {
     var buf: [64]u8 = undefined;
-    return std.fs.path.join(a, &.{ dir, toolFileName(&buf, builtin.os.tag, name, kind) });
+    return std.fs.path.join(a, &.{ dir, toolFileName(&buf, builtin.target.os.tag, name, kind) });
 }
 
 /// An environment variable, with an empty value treated as unset.
@@ -107,7 +107,7 @@ pub fn findBuildTools(a: std.mem.Allocator, io: std.Io, sdk_home: []const u8) !?
 
 /// `<sdk>/platforms/android-<level>/android.jar`, the aapt compile classpath.
 pub fn findAndroidJar(a: std.mem.Allocator, io: std.Io, sdk_home: []const u8, level: u32) !?[]u8 {
-    const platform = try std.fmt.allocPrint(a, "android-{d}", .{level});
+    const platform = try a.print("android-{d}", .{level});
     const jar = try std.fs.path.join(a, &.{ sdk_home, "platforms", platform, "android.jar" });
     return if (isFile(io, jar)) jar else null;
 }
@@ -141,13 +141,13 @@ pub fn findNdkRoot(a: std.mem.Allocator, io: std.Io, env: *const Env, sdk_home: 
 
 /// `<ndk>/toolchains/llvm/prebuilt/<host>/sysroot`.
 pub fn sysrootOf(a: std.mem.Allocator, ndk_root: []const u8) ![]u8 {
-    return std.fs.path.join(a, &.{ ndk_root, "toolchains", "llvm", "prebuilt", ndkHostTag(builtin.os.tag), "sysroot" });
+    return std.fs.path.join(a, &.{ ndk_root, "toolchains", "llvm", "prebuilt", ndkHostTag(builtin.target.os.tag), "sysroot" });
 }
 
 /// `llvm-strip` beside the NDK sysroot: what the Android Gradle plugin
 /// strips release `.so`s with (labelle-assembler#755).
 pub fn findNdkLlvmStrip(a: std.mem.Allocator, io: std.Io, ndk_root: []const u8) !?[]u8 {
-    const bin = try std.fs.path.join(a, &.{ ndk_root, "toolchains", "llvm", "prebuilt", ndkHostTag(builtin.os.tag), "bin" });
+    const bin = try std.fs.path.join(a, &.{ ndk_root, "toolchains", "llvm", "prebuilt", ndkHostTag(builtin.target.os.tag), "bin" });
     const strip = try toolPath(a, bin, "llvm-strip", .native_exe);
     return if (isFile(io, strip)) strip else null;
 }
@@ -175,11 +175,11 @@ pub fn findJdkTool(a: std.mem.Allocator, io: std.Io, env: *const Env, name: []co
 /// Windows).
 pub fn findOnPath(a: std.mem.Allocator, io: std.Io, env: *const Env, name: []const u8) !?[]u8 {
     const path_var = envValue(env, "PATH") orelse envValue(env, "Path") orelse return null;
-    const suffixes: []const []const u8 = if (builtin.os.tag == .windows) &.{ ".exe", ".bat", ".cmd", "" } else &.{""};
+    const suffixes: []const []const u8 = if (builtin.target.os.tag == .windows) &.{ ".exe", ".bat", ".cmd", "" } else &.{""};
     var dirs = std.mem.tokenizeScalar(u8, path_var, std.fs.path.delimiter);
     while (dirs.next()) |dir| {
         for (suffixes) |suffix| {
-            const file = try std.fmt.allocPrint(a, "{s}{s}", .{ name, suffix });
+            const file = try a.print("{s}{s}", .{ name, suffix });
             const candidate = try std.fs.path.join(a, &.{ dir, file });
             if (isFile(io, candidate)) return candidate;
         }
@@ -304,7 +304,7 @@ pub fn detect(a: std.mem.Allocator, io: std.Io, env: *const Env, opts: DetectOpt
             .id = "android-jar",
             .name = "android.jar (platform)",
             .path = try findAndroidJar(a, io, home, opts.target_sdk_version),
-            .hint = try std.fmt.allocPrint(a, "install SDK platform: `sdkmanager \"platforms;android-{d}\"`", .{opts.target_sdk_version}),
+            .hint = try a.print("install SDK platform: `sdkmanager \"platforms;android-{d}\"`", .{opts.target_sdk_version}),
         });
     } else {
         const unresolved = [_][2][]const u8{

@@ -51,11 +51,11 @@ pub fn stripFor(optimize: contract.Optimize) bool {
 
 /// `staging-<pid>`: generator-owned scratch, unique per process.
 fn stagingName(a: std.mem.Allocator, prefix: []const u8) ![]const u8 {
-    const pid: u64 = switch (builtin.os.tag) {
+    const pid: u64 = switch (builtin.target.os.tag) {
         .windows => std.os.windows.GetCurrentProcessId(),
         else => @intCast(std.c.getpid()),
     };
-    return std.fmt.allocPrint(a, ".{s}-{d}", .{ prefix, pid });
+    return a.print(".{s}-{d}", .{ prefix, pid });
 }
 
 // ── build/after: package ──────────────────────────────────────────────────
@@ -131,14 +131,14 @@ fn writeRecord(c: Context, dir: []const u8, target_dir: []const u8) !void {
     const json = try std.json.Stringify.valueAlloc(c.a, record, .{ .whitespace = .indent_2 });
     try std.Io.Dir.cwd().writeFile(c.io, .{
         .sub_path = try std.fs.path.join(c.a, &.{ dir, record_name }),
-        .data = try std.fmt.allocPrint(c.a, "{s}\n", .{json}),
+        .data = try c.a.print("{s}\n", .{json}),
     });
 }
 
 fn hexSha256(a: std.mem.Allocator, bytes: []const u8) ![]const u8 {
     var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
-    return std.fmt.allocPrint(a, "{x}", .{&digest});
+    return a.print("{x}", .{&digest});
 }
 
 /// The hex SHA-256 of the file at `path`, read through a fixed buffer: no
@@ -251,8 +251,8 @@ pub fn bundleHook(c: Context) !void {
     const code = try versionCode(c.ctx.build_number);
     const out_dir = c.ctx.output_dir;
     try std.Io.Dir.cwd().createDirPath(c.io, out_dir);
-    const stem = try std.fmt.allocPrint(c.a, "{s}-{s}", .{ c.settings.package_name, c.settings.version_name });
-    const apk = try std.fs.path.join(c.a, &.{ out_dir, try std.fmt.allocPrint(c.a, "{s}.apk", .{stem}) });
+    const stem = try c.a.print("{s}-{s}", .{ c.settings.package_name, c.settings.version_name });
+    const apk = try std.fs.path.join(c.a, &.{ out_dir, try c.a.print("{s}.apk", .{stem}) });
     const strip = stripFor(c.ctx.optimize);
     const tools = try pkg.findTools(c.a, c.io, c.env, c.settings.target_sdk_version, strip);
     try pkg.package(c.a, c.io, c.env, .{
@@ -265,11 +265,11 @@ pub fn bundleHook(c: Context) !void {
     }, .{
         .apk = apk,
         .staging = try std.fs.path.join(c.a, &.{ try apkDir(c.a, target_dir), try stagingName(c.a, "bundle-staging") }),
-        .symbols = try std.fs.path.join(c.a, &.{ out_dir, try std.fmt.allocPrint(c.a, "{s}-symbols", .{stem}) }),
+        .symbols = try std.fs.path.join(c.a, &.{ out_dir, try c.a.print("{s}-symbols", .{stem}) }),
     }, tools);
     if (slim.printSizeReport(c.a, c.io, apk)) |report| {
         try std.Io.Dir.cwd().writeFile(c.io, .{
-            .sub_path = try std.fs.path.join(c.a, &.{ out_dir, try std.fmt.allocPrint(c.a, "{s}.size.txt", .{stem}) }),
+            .sub_path = try std.fs.path.join(c.a, &.{ out_dir, try c.a.print("{s}.size.txt", .{stem}) }),
             .data = report,
         });
     }
@@ -342,7 +342,7 @@ pub fn parseRunArgs(args: []const []const u8) !RunOptions {
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        const eq = std.mem.indexOfScalar(u8, arg, '=');
+        const eq = std.mem.findScalar(u8, arg, '=');
         const flag = if (eq) |e| arg[0..e] else arg;
         const slot: *?[]const u8 = if (std.mem.eql(u8, flag, "--device"))
             &o.device
@@ -420,7 +420,7 @@ test "strip follows the optimize mode: every release mode strips, Debug copies" 
 }
 
 test "packageSkipped: only a build whose command ends in bundle skips the install APK" {
-    const root = if (builtin.os.tag == .windows) "C:/p" else "/p";
+    const root = if (builtin.target.os.tag == .windows) "C:/p" else "/p";
     var ctx: contract.Context = .{
         .contract_version = contract.version,
         .invocation = .{ .kind = .hook, .id = "package", .step = .build, .phase = .after },
@@ -535,7 +535,7 @@ test "output scans: .unknown entry kinds are resolved by a no-follow stat before
     try std.testing.expect(try isOutputDir(io, tmp.dir, "absent_android", .directory));
     try std.testing.expect(try isBundledApk(io, tmp.dir, "absent.apk", .file));
     try std.testing.expect(!try isBundledApk(io, tmp.dir, "absent.apk", .sym_link));
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         // A symlink stays a symlink (not followed), as on any other filesystem.
         try tmp.dir.symLink(io, "raylib_android", "link_android", .{});
         try std.testing.expect(!try isOutputDir(io, tmp.dir, "link_android", .unknown));

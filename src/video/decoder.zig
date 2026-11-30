@@ -57,7 +57,7 @@ const planes = @import("planes.zig");
 extern fn close(c_int) c_int;
 extern fn usleep(usec: u32) c_int; // worker idle backoff (bionic)
 
-const is_android = builtin.abi == .android or builtin.abi == .androideabi;
+const is_android = builtin.target.abi == .android or builtin.target.abi == .androideabi;
 
 /// Public decoder type. Real implementation on Android; a stub elsewhere so the
 /// engine compiles on every backend/target.

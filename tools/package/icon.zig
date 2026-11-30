@@ -41,10 +41,24 @@
 
 const std = @import("std");
 
-const c = @cImport({
-    @cInclude("stb_image.h");
-    @cInclude("stb_image_write.h");
-});
+/// The three stb entry points this file calls, declared by hand against
+/// `tools/vendor/stb_image.h` (v2.30) and `stb_image_write.h` (v1.16), which
+/// `tools/vendor/stb_image_impl.c` compiles. Zig 0.17 removed `@cImport`, and
+/// its replacement (the external translate-c package) is a fetched
+/// dependency, which the provider tool cannot have: the CLI builds it with
+/// `zig build --system`, i.e. no package fetching. Keep these in sync with
+/// the vendored headers when they are updated.
+const c = struct {
+    /// `typedef void stbi_write_func(void *context, void *data, int size);`
+    const WriteFn = fn (context: ?*anyopaque, data: ?*anyopaque, size: c_int) callconv(.c) void;
+
+    /// `stbi_uc *stbi_load_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels);`
+    extern fn stbi_load_from_memory(buffer: [*c]const u8, len: c_int, x: [*c]c_int, y: [*c]c_int, channels_in_file: [*c]c_int, desired_channels: c_int) [*c]u8;
+    /// `void stbi_image_free(void *retval_from_stbi_load);`
+    extern fn stbi_image_free(retval_from_stbi_load: ?*anyopaque) void;
+    /// `int stbi_write_png_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void *data, int stride_in_bytes);`
+    extern fn stbi_write_png_to_func(func: ?*const WriteFn, context: ?*anyopaque, w: c_int, h: c_int, comp: c_int, data: ?*const anyopaque, stride_in_bytes: c_int) c_int;
+};
 
 /// Filename the assembler writes its bundled default icon to, relative
 /// to the generated target dir. Contract with labelle-assembler
