@@ -101,6 +101,8 @@ Pin the release (v0.2.0 is the first that ships the provider):
 .provider_config = .{ .{ .package = "android", .file = "providers/android.json" } },
 ```
 
+v0.8.0 and later need Zig 0.17.1: the runtime module and the provider tool are built with the project's Zig. A project on Zig 0.16 must stay on v0.7.0 (the `zig-0.16` branch).
+
 To develop the provider itself, pin a local checkout instead:
 
 ```zig
