@@ -155,7 +155,7 @@ const Fake = struct {
     /// Create `dir/<tool with host suffix>`.
     fn tool(self: *Fake, parent: []const u8, name: []const u8, kind: sdk.ToolKind) !void {
         var buf: [64]u8 = undefined;
-        const leaf = sdk.toolFileName(&buf, builtin.os.tag, name, kind);
+        const leaf = sdk.toolFileName(&buf, builtin.target.os.tag, name, kind);
         try self.file(try std.fs.path.join(self.arena.allocator(), &.{ parent, leaf }));
     }
 
@@ -170,7 +170,7 @@ const Fake = struct {
 
     /// A complete SDK + NDK + JDK, plus decoys a naive probe would pick.
     fn populate(self: *Fake) !void {
-        const host = sdk.ndkHostTag(builtin.os.tag);
+        const host = sdk.ndkHostTag(builtin.target.os.tag);
         try self.tool("sdk/platform-tools", "adb", .native_exe);
         // An older, empty build-tools, and a newer complete one.
         try self.mkdir("sdk/build-tools/9.0.0");
@@ -178,7 +178,7 @@ const Fake = struct {
         try self.tool("sdk/build-tools/34.0.0", "apksigner", .script);
         try self.file("sdk/platforms/android-34/android.jar");
         // A valid NDK, and a greater partial one without a sysroot.
-        const ndk = try std.fmt.allocPrint(self.arena.allocator(), "sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/{s}", .{host});
+        const ndk = try self.arena.allocator().print("sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/{s}", .{host});
         try self.mkdir(try std.fs.path.join(self.arena.allocator(), &.{ ndk, "sysroot" }));
         try self.tool(try std.fs.path.join(self.arena.allocator(), &.{ ndk, "bin" }), "llvm-strip", .native_exe);
         try self.mkdir("sdk/ndk/28.2.13676358");
@@ -220,7 +220,7 @@ fn findItem(cap: Capability, id: []const u8) !Item {
 const all_item_ids = [_][]const u8{ "sdk-home", "adb", "build-tools", "aapt", "zipalign", "apksigner", "android-jar", "ndk-sysroot", "llvm-strip", "jar", "keytool" };
 
 fn expectContains(haystack: []const u8, needle: []const u8) !void {
-    if (std.mem.indexOf(u8, haystack, needle) == null) {
+    if (std.mem.find(u8, haystack, needle) == null) {
         std.debug.print("expected to find '{s}' in:\n{s}\n", .{ needle, haystack });
         return error.TestExpectedContains;
     }
@@ -238,15 +238,15 @@ test "doctor: a complete fake SDK passes and resolves the right versions" {
     try std.testing.expectEqual(@as(usize, 0), summary.warnings);
     try expectContains(text, "All required Android tools are present.");
     for ([_][]const u8{ "adb", "build-tools", "aapt", "zipalign", "apksigner", "android.jar (platform)", "NDK sysroot", "llvm-strip (NDK)", "jar (JDK)", "keytool (JDK)" }) |name| {
-        const line = try std.fmt.allocPrint(fake.arena.allocator(), "[  OK  ] {s}\n", .{name});
+        const line = try fake.arena.allocator().print("[  OK  ] {s}\n", .{name});
         try expectContains(text, line);
     }
     // The newest build-tools (numeric order) and the newest VALID NDK.
     try expectContains(text, "34.0.0");
     try expectContains(text, "27.0.12077973");
-    try std.testing.expect(std.mem.indexOf(u8, text, "28.2.13676358") == null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "9.0.0") == null);
-    if (builtin.os.tag == .windows) try expectContains(text, "apksigner.bat");
+    try std.testing.expect(std.mem.find(u8, text, "28.2.13676358") == null);
+    try std.testing.expect(std.mem.find(u8, text, "9.0.0") == null);
+    if (builtin.target.os.tag == .windows) try expectContains(text, "apksigner.bat");
 }
 
 test "doctor: an incomplete newest build-tools revision does not shadow a complete one" {
@@ -267,11 +267,11 @@ test "doctor: an incomplete newest build-tools revision does not shadow a comple
     defer out.deinit();
     const summary = try fake.doctor(.{}, &out.writer);
     try std.testing.expectEqual(@as(usize, 0), summary.failures);
-    try std.testing.expect(std.mem.indexOf(u8, out.written(), "36.0.0") == null);
+    try std.testing.expect(std.mem.find(u8, out.written(), "36.0.0") == null);
     // The path ends the line, so `35.0.0-rc1` cannot satisfy this.
-    const line = try std.fmt.allocPrint(fake.arena.allocator(), "{s}\n", .{try fake.abs("sdk/build-tools/35.0.0")});
+    const line = try fake.arena.allocator().print("{s}\n", .{try fake.abs("sdk/build-tools/35.0.0")});
     try expectContains(out.written(), line);
-    try std.testing.expect(std.mem.indexOf(u8, out.written(), "rc1") == null);
+    try std.testing.expect(std.mem.find(u8, out.written(), "rc1") == null);
 }
 
 test "doctor: no complete build-tools revision fails build-tools" {
@@ -307,8 +307,8 @@ test "doctor: ANDROID_NDK_HOME wins; a missing llvm-strip only warns" {
     const fake = try Fake.init();
     defer fake.deinit();
     try fake.populate();
-    const host = sdk.ndkHostTag(builtin.os.tag);
-    const sysroot = try std.fmt.allocPrint(fake.arena.allocator(), "ndk-home/toolchains/llvm/prebuilt/{s}/sysroot", .{host});
+    const host = sdk.ndkHostTag(builtin.target.os.tag);
+    const sysroot = try fake.arena.allocator().print("ndk-home/toolchains/llvm/prebuilt/{s}/sysroot", .{host});
     try fake.mkdir(sysroot);
     try fake.env.put("ANDROID_NDK_HOME", try fake.abs("ndk-home"));
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
@@ -352,7 +352,7 @@ test "doctor: tools found on PATH when the SDK and JAVA_HOME lack them" {
 
 test "doctor: a symlinked build-tools revision is a candidate" {
     // Creating symlinks needs extra privileges on Windows.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const fake = try Fake.init();
     defer fake.deinit();
     try fake.populate();
@@ -376,7 +376,7 @@ test "doctor --json: a complete fake SDK is one ok android capability reporting 
     const summary, const text, const cap = try fake.doctorJson(.{});
     try std.testing.expectEqual(@as(usize, 0), summary.failures);
     // No human report leaks into the JSON line.
-    try std.testing.expect(std.mem.indexOf(u8, text, "labelle android doctor") == null);
+    try std.testing.expect(std.mem.find(u8, text, "labelle android doctor") == null);
     try std.testing.expectEqualStrings("android", cap.id);
     try std.testing.expect(cap.required);
     try std.testing.expect(cap.ok);
@@ -414,8 +414,8 @@ test "doctor --json: an optional miss is a failed item but an ok capability" {
     const fake = try Fake.init();
     defer fake.deinit();
     try fake.populate();
-    const host = sdk.ndkHostTag(builtin.os.tag);
-    try fake.mkdir(try std.fmt.allocPrint(fake.arena.allocator(), "ndk-home/toolchains/llvm/prebuilt/{s}/sysroot", .{host}));
+    const host = sdk.ndkHostTag(builtin.target.os.tag);
+    try fake.mkdir(try fake.arena.allocator().print("ndk-home/toolchains/llvm/prebuilt/{s}/sysroot", .{host}));
     try fake.env.put("ANDROID_NDK_HOME", try fake.abs("ndk-home"));
     const summary, _, const cap = try fake.doctorJson(.{});
     try std.testing.expectEqual(@as(usize, 0), summary.failures);

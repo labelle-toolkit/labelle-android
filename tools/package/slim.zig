@@ -172,12 +172,12 @@ pub fn scanEmbeddedAssets(allocator: std.mem.Allocator, source: []const u8) !Emb
     var out: EmbeddedAssets = .{};
     errdefer out.deinit(allocator);
     var pos: usize = 0;
-    while (std.mem.indexOfPos(u8, source, pos, needle)) |hit| {
+    while (std.mem.findPos(u8, source, pos, needle)) |hit| {
         const start = hit + needle.len;
-        const end = std.mem.indexOfScalarPos(u8, source, start, '"') orelse break;
+        const end = std.mem.findScalarPos(u8, source, start, '"') orelse break;
         pos = end;
         const rel = source[start..end];
-        if (rel.len == 0 or std.mem.indexOfScalar(u8, rel, '\\') != null) continue;
+        if (rel.len == 0 or std.mem.findScalar(u8, rel, '\\') != null) continue;
         if (out.paths.contains(rel)) continue;
         const owned = try allocator.dupe(u8, rel);
         errdefer allocator.free(owned);
@@ -220,7 +220,7 @@ pub fn skipReason(rel: []const u8, embedded: EmbeddedAssets) ?SkipReason {
     if (std.ascii.eqlIgnoreCase(std.fs.path.extension(rel), ".png")) {
         var buf: [std.fs.max_path_bytes]u8 = undefined;
         const stem = rel[0 .. rel.len - ".png".len];
-        const astc = std.fmt.bufPrint(&buf, "{s}.astc", .{stem}) catch return null;
+        const astc = std.mem.print(&buf, "{s}.astc", .{stem}) catch return null;
         if (embedded.contains(astc)) return .astc_png_sibling;
     }
     return null;
@@ -274,7 +274,7 @@ fn stageDir(
         const rel = if (rel_prefix.len == 0)
             try allocator.dupe(u8, entry.name)
         else
-            try std.fmt.allocPrint(allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+            try allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
         defer allocator.free(rel);
         const src_sub = try std.fs.path.join(allocator, &.{ src, entry.name });
         defer allocator.free(src_sub);
@@ -288,8 +288,8 @@ fn stageDir(
             .copy => {
                 if (skipReason(rel, embedded)) |reason| {
                     const st = try cwd.statFile(io, src_sub, .{});
-                    summary.skipped_files[@intFromEnum(reason)] += 1;
-                    summary.skipped_bytes[@intFromEnum(reason)] += st.size;
+                    summary.skipped_files[@backingInt(reason)] += 1;
+                    summary.skipped_bytes[@backingInt(reason)] += st.size;
                     continue;
                 }
                 if (!dst_made) {
@@ -351,7 +351,7 @@ pub fn parseCentralDirectory(allocator: std.mem.Allocator, tail: []const u8, fil
     const eocd_sig = [4]u8{ 'P', 'K', 5, 6 };
     const cd_sig = [4]u8{ 'P', 'K', 1, 2 };
     if (tail.len < 22) return error.NotAZip;
-    const eocd = std.mem.lastIndexOf(u8, tail[0 .. tail.len - 18], &eocd_sig) orelse return error.NotAZip;
+    const eocd = std.mem.findLast(u8, tail[0 .. tail.len - 18], &eocd_sig) orelse return error.NotAZip;
     const cd_size = std.mem.readInt(u32, tail[eocd + 12 ..][0..4], .little);
     const cd_offset = std.mem.readInt(u32, tail[eocd + 16 ..][0..4], .little);
     const tail_start = file_len - tail.len;
@@ -508,7 +508,7 @@ const NativeFixture = struct {
     /// A stand-in `llvm-strip` that records its argv and writes a marker
     /// to the `-o` path, so a spec can tell a stripped stage from a copy.
     fn fakeStrip(self: NativeFixture, exit_code: u8) ![]u8 {
-        const script = try std.fmt.allocPrint(std.testing.allocator,
+        const script = try std.testing.allocator.print(
             \\#!/bin/sh
             \\echo "$@" > "{s}/strip-args"
             \\[ {d} -eq 0 ] && printf STRIPPED > "$3"
@@ -547,7 +547,7 @@ pub const StageNativeLibSpec = struct {
     }
 
     test "strip: the tool writes the staged copy and the original lands in symbols/" {
-        if (builtin.os.tag == .windows) return error.SkipZigTest;
+        if (builtin.target.os.tag == .windows) return error.SkipZigTest;
         const a = std.testing.allocator;
         var fx = try NativeFixture.init();
         defer fx.deinit();
@@ -569,7 +569,7 @@ pub const StageNativeLibSpec = struct {
         // The flag is the one AGP uses, reading the built library.
         const args = try fx.read("strip-args");
         defer a.free(args);
-        const want = try std.fmt.allocPrint(a, "--strip-unneeded -o {s} {s}\n", .{ staged, so });
+        const want = try a.print("--strip-unneeded -o {s} {s}\n", .{ staged, so });
         defer a.free(want);
         try std.testing.expectEqualStrings(want, args);
         // The unstripped original is preserved for ndk-stack.
@@ -603,7 +603,7 @@ pub const StageNativeLibSpec = struct {
         try fx.write("libgame.so", "BUILT-WITH-DWARF");
         // The recording fake needs `sh`; on Windows a missing tool still
         // tells the paths apart (it would report `.strip_failed`).
-        const tool = if (builtin.os.tag == .windows) try a.dupe(u8, "Z:\\nonexistent\\llvm-strip.exe") else try fx.fakeStrip(0);
+        const tool = if (builtin.target.os.tag == .windows) try a.dupe(u8, "Z:\\nonexistent\\llvm-strip.exe") else try fx.fakeStrip(0);
         defer a.free(tool);
         // A regular FILE where the `symbols` dir must go: no directory can
         // be created under it, for any user (root included) on any OS —
@@ -635,7 +635,7 @@ pub const StageNativeLibSpec = struct {
     }
 
     test "a failing strip falls back to the built library" {
-        if (builtin.os.tag == .windows) return error.SkipZigTest;
+        if (builtin.target.os.tag == .windows) return error.SkipZigTest;
         const a = std.testing.allocator;
         var fx = try NativeFixture.init();
         defer fx.deinit();
@@ -753,9 +753,9 @@ pub const StageAssetsSpec = struct {
         try std.testing.expect(!fx.exists("dst/raw"));
 
         try expectEq(summary.kept_files, 3);
-        try expectEq(summary.skipped_files[@intFromEnum(SkipReason.packer_source)], 2);
-        try expectEq(summary.skipped_files[@intFromEnum(SkipReason.embedded)], 2);
-        try expectEq(summary.skipped_files[@intFromEnum(SkipReason.astc_png_sibling)], 1);
+        try expectEq(summary.skipped_files[@backingInt(SkipReason.packer_source)], 2);
+        try expectEq(summary.skipped_files[@backingInt(SkipReason.embedded)], 2);
+        try expectEq(summary.skipped_files[@backingInt(SkipReason.astc_png_sibling)], 1);
         try expectEq(summary.skippedBytes(), 4 + 4 + 2 + 4 + 3);
     }
 
@@ -783,7 +783,7 @@ pub const StageAssetsSpec = struct {
         // A raw/ subtree with nothing kept is not even created.
         try std.testing.expect(!fx.exists("dst/raw/sheet"));
         try expectEq(summary.kept_files, 2);
-        try expectEq(summary.skipped_files[@intFromEnum(SkipReason.packer_source)], 2);
+        try expectEq(summary.skipped_files[@backingInt(SkipReason.packer_source)], 2);
     }
 
     test "entryAction: known kinds decide directly, .unknown is resolved by a no-follow stat" {
@@ -799,7 +799,7 @@ pub const StageAssetsSpec = struct {
         // What an NFS/FUSE iterator reports: resolved from the entry itself.
         try expectEq(try entryAction(io, tmp.dir, "clip.mp4", .unknown), .copy);
         try expectEq(try entryAction(io, tmp.dir, "sub", .unknown), .recurse);
-        if (builtin.os.tag != .windows) {
+        if (builtin.target.os.tag != .windows) {
             try tmp.dir.symLink(io, "clip.mp4", "link.mp4", .{});
             try expectEq(try entryAction(io, tmp.dir, "link.mp4", .unknown), .skip);
         }
@@ -905,6 +905,6 @@ pub const SizeReportSpec = struct {
         _ = lines.next();
         // Five entries, then the trailing newline: the smallest is cut.
         try std.testing.expectEqualStrings("", lines.next().?);
-        try std.testing.expect(std.mem.indexOf(u8, text, "assets/a.png") == null);
+        try std.testing.expect(std.mem.find(u8, text, "assets/a.png") == null);
     }
 };

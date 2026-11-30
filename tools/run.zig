@@ -26,7 +26,7 @@ pub const Launch = struct {
 /// the only activity the manifest declares (`tools/package/manifest.zig`;
 /// the stock NativeActivity plus the on-screen keyboard, `java/`).
 pub fn activity(a: std.mem.Allocator, package_name: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(a, "{s}/labelle.android.LabelleActivity", .{package_name});
+    return a.print("{s}/labelle.android.LabelleActivity", .{package_name});
 }
 
 /// `adb [-s serial] install -r <apk>`, then `adb [-s serial] shell am start
@@ -65,7 +65,7 @@ pub fn installAndLaunch(a: std.mem.Allocator, io: std.Io, env: *const sdk.Env, l
         return error.LaunchFailed;
     }
     // `am start` reports an unknown component on stdout with exit 0.
-    if (std.mem.indexOf(u8, result.stdout, "Error:") != null) {
+    if (std.mem.find(u8, result.stdout, "Error:") != null) {
         std.debug.print("labelle-android: launch failed: {s}\n", .{result.stdout});
         return error.LaunchFailed;
     }
@@ -181,19 +181,19 @@ test "shellQuote: shell-unsafe values are single-quoted" {
 test "shellQuote: a real sh reads every quoted value back verbatim" {
     // `adb shell` joins argv with spaces and runs it through the device's
     // `sh`; reproduce that join against the host's POSIX sh.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const a = std.testing.allocator;
     const values = [_][]const u8{ "my scene", "x; echo INJECTED", "$(echo INJECTED)", "`echo INJECTED`", "it's \"q\"", "a\\b|c&d>e" };
     for (values) |v| {
         const quoted = try shellQuote(a, v);
         defer a.free(quoted);
-        const script = try std.fmt.allocPrint(a, "printf '[%s]' {s}", .{quoted});
+        const script = try a.print("printf '[%s]' {s}", .{quoted});
         defer a.free(script);
         const result = try proc.run(a, std.testing.io, &.{ "/bin/sh", "-c", script }, .{});
         defer a.free(result.stdout);
         defer a.free(result.stderr);
         try std.testing.expect(proc.succeeded(result.term));
-        const want = try std.fmt.allocPrint(a, "[{s}]", .{v});
+        const want = try a.print("[{s}]", .{v});
         defer a.free(want);
         try std.testing.expectEqualStrings(want, result.stdout);
     }
@@ -208,7 +208,7 @@ test "findAdb: platform-tools first; no SDK and no PATH is AdbNotFound" {
     const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
     var env = sdk.Env.init(a);
     try std.testing.expectError(error.AdbNotFound, findAdb(a, std.testing.io, &env));
-    const name = if (builtin.os.tag == .windows) "adb.exe" else "adb";
+    const name = if (builtin.target.os.tag == .windows) "adb.exe" else "adb";
     try tmp.dir.createDirPath(std.testing.io, "platform-tools");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fs.path.join(a, &.{ "platform-tools", name }), .data = "" });
     try env.put("ANDROID_HOME", root);
@@ -222,7 +222,7 @@ test "findAdb: an SDK home without platform-tools/adb falls back to PATH" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
-    const name = if (builtin.os.tag == .windows) "adb.exe" else "adb";
+    const name = if (builtin.target.os.tag == .windows) "adb.exe" else "adb";
     // A fake SDK with platform-tools/ but no adb in it...
     try tmp.dir.createDirPath(std.testing.io, "sdk/platform-tools");
     // ...and an adb on a fake PATH.

@@ -117,8 +117,9 @@ test "open: null activity, empty and over-long names never reach the JNI half" {
     FakeOpen.fd = 7;
     try std.testing.expect(open(null, "music/theme.mp3", FakeOpen.call) == null);
     try std.testing.expect(open(@ptrCast(&dummy), "", FakeOpen.call) == null);
-    try std.testing.expect(open(@ptrCast(&dummy), "m" ** (max_name_len + 1), FakeOpen.call) == null);
+    const over_long: [max_name_len + 1]u8 = @splat('m');
+    try std.testing.expect(open(@ptrCast(&dummy), &over_long, FakeOpen.call) == null);
     try std.testing.expectEqual(@as(u32, 0), FakeOpen.calls);
     // The longest accepted name still fits with its NUL.
-    try std.testing.expect(open(@ptrCast(&dummy), "m" ** max_name_len, FakeOpen.call) != null);
+    try std.testing.expect(open(@ptrCast(&dummy), over_long[0..max_name_len], FakeOpen.call) != null);
 }

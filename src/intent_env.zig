@@ -346,7 +346,8 @@ test "a failed restore keeps ownership so the next launch retries it" {
 test "a real value too long to save is kept, not overridden" {
     var state: State = .{};
     var env: FakeEnv = .{};
-    const long: [:0]const u8 = "x" ** (max_original_len + 1);
+    const long_buf: [max_original_len + 1:0]u8 = @splat('x');
+    const long: [:0]const u8 = &long_buf;
     env.vars[FakeEnv.index("LABELLE_SCENE")] = long;
     apply(&state, extrasWith(&.{.{ "LABELLE_SCENE", "menu" }}), &env);
     try testing.expectEqualStrings(long, env.get("LABELLE_SCENE").?);
