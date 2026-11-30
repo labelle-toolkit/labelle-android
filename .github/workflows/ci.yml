@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-cli
-          ref: d7827ebec1b936ad953ae1893a797ad115e791af
+          ref: 80145cd12db54843664df184b1bb64c42dfbc3e4
           path: .test-cli
           persist-credentials: false
       - run: zig build
@@ -173,7 +173,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-cli
-          ref: d7827ebec1b936ad953ae1893a797ad115e791af
+          ref: 80145cd12db54843664df184b1bb64c42dfbc3e4
           path: .test-cli
           persist-credentials: false
       - run: zig build
