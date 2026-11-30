@@ -91,9 +91,9 @@ pub fn resolveNdk(b: *std.Build, target: std.Build.ResolvedTarget, opts: Resolve
 /// do not retro-apply to sources already added.
 pub fn addAndroidSysroot(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget) NdkPaths {
     const n = resolveNdk(b, target, .{});
-    mod.addSystemIncludePath(.{ .cwd_relative = n.inc_common });
-    mod.addSystemIncludePath(.{ .cwd_relative = n.inc_arch });
-    mod.addLibraryPath(.{ .cwd_relative = n.lib_path });
+    mod.addSystemIncludePath(b.graph.cwdRelativePath(n.inc_common));
+    mod.addSystemIncludePath(b.graph.cwdRelativePath(n.inc_arch));
+    mod.addLibraryPath(b.graph.cwdRelativePath(n.lib_path));
     mod.addCMacro("__ANDROID_API__", n.android_api);
     mod.pic = true;
     return n;
@@ -237,11 +237,18 @@ pub fn build(b: *std.Build) void {
 // Env lookups go through `b.graph.environ_map` and filesystem probes through
 // `std.Io.Dir.cwd().access(io, ...)` (Zig 0.16 removed `std.posix.getenv`
 // and `std.fs.cwd()`).
+//
+// Zig 0.17 caches the configure phase, and neither environment variables nor
+// raw filesystem probes are part of that cache key: without poisoning, a
+// changed `ANDROID_NDK_HOME` / `ANDROID_HOME` or a newly installed NDK would
+// keep resolving to the previously configured sysroot. `ndkRoot` is the one
+// place the discovery happens, so it poisons the configure cache.
 
 /// The NDK root directory (`ANDROID_NDK_HOME`, else the greatest valid
 /// `ANDROID_HOME/ndk/<version>`), or null.
 fn ndkRoot(b: *std.Build) ?[]const u8 {
     const io = b.graph.io;
+    b.graph.poisonCache();
     if (b.graph.environ_map.get("ANDROID_NDK_HOME")) |ndk_home| {
         if (std.Io.Dir.cwd().access(io, sysrootOf(b, ndk_home), .{})) |_| return ndk_home else |_| {}
     }
@@ -297,7 +304,7 @@ fn selectGreatestValidNdk(candidates: []const NdkCandidate) ?[]const u8 {
 }
 
 fn ndkHostTag() []const u8 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .linux => "linux-x86_64",
         .macos => "darwin-x86_64",
         .windows => "windows-x86_64",
