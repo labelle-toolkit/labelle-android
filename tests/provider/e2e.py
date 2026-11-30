@@ -64,10 +64,17 @@ if argv and argv[0] == "--protocol-version":
     print(99)
 elif argv and argv[0] == "install":
     print("FIXTURE_INSTALL_DONE", file=sys.stderr, flush=True)
+elif argv and argv[0] == "describe":
+    # CLI 4.0 takes the backend and the target dir from `describe` (cli#471 D4).
+    import json
+    target_name = argv[argv.index("--target") + 1]
+    print(json.dumps({"schema": "labelle.describe/v1", "target": target_name,
+                      "target_dir": ".labelle/bgfx_" + target_name,
+                      "backend": {"name": "bgfx"}, "asset_format": "png", "supported": True}))
 elif argv and argv[0] == "generate":
     root = Path(argv[argv.index("--project-root") + 1])
-    backend = argv[argv.index("--backend") + 1]
-    platform_name = argv[argv.index("--platform") + 1]
+    backend = argv[argv.index("--backend") + 1] if "--backend" in argv else "bgfx"
+    platform_name = argv[argv.index("--target" if "--target" in argv else "--platform") + 1]
     target = root / ".labelle" / f"{backend}_{platform_name}"
     target.mkdir(parents=True, exist_ok=True)
     (target / "build.zig").write_text(
