@@ -96,7 +96,7 @@ Pin the release (v0.2.0 is the first that ships the provider):
 ```zig
 // project.labelle
 .plugins = .{
-    .{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.2.1" },
+    .{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.8.0" },
 },
 .provider_config = .{ .{ .package = "android", .file = "providers/android.json" } },
 ```
