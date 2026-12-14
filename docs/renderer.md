@@ -37,13 +37,18 @@ With an explicit `gles`, the manifest is otherwise unchanged from the pre-Vulkan
 
 ```sh
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+AAPT=
 for v in $(ls "$SDK"/build-tools | sort -t. -k1,1nr -k2,2nr -k3,3nr); do
-  [ -x "$SDK/build-tools/$v/aapt2" ] && AAPT2="$SDK/build-tools/$v/aapt2" && break
+  for t in aapt aapt.exe; do
+    [ -f "$SDK/build-tools/$v/$t" ] && AAPT="$SDK/build-tools/$v/$t" && break 2
+  done
 done
-"$AAPT2" dump xmltree --file AndroidManifest.xml zig-out/apk/game.apk | grep -E -A2 'labelle.renderer|vulkan'
+"$AAPT" dump xmltree zig-out/apk/game.apk AndroidManifest.xml | grep -E -A2 'labelle.renderer|vulkan'
 ```
 
-This uses the newest installed build-tools revision **that actually contains `aapt2`** (a numeric version sort, so it works with BSD and GNU `sort`). A newer revision left incomplete by an interrupted install is skipped, as `labelle android doctor` does. The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else the macOS default `$HOME/Library/Android/sdk`.
+This runs `aapt`, the same tool the packager runs to build the APK, so it's in every build-tools revision that can package one. `aapt2` isn't used: packaging doesn't need it, and an older revision can lack it. The loop takes the newest installed revision (a numeric version sort, so it works with BSD and GNU `sort`) that has `aapt`, or `aapt.exe` in a Windows SDK. A newer revision without it, say from an interrupted install, is skipped. That isn't exactly how the packager and `labelle android doctor` pick a revision: they take the newest one that has `aapt`, `zipalign` and `apksigner`, and order pre-releases by their own rule. Any revision with `aapt` can dump the manifest.
+
+The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `$HOME/Library/Android/sdk`. That last fallback is only this snippet's guess at the macOS default; the packager and doctor read just the two variables. On Windows, run the snippet in Git Bash with `ANDROID_HOME` set (for Android Studio's default location, `export ANDROID_HOME="$(cygpath "$LOCALAPPDATA")/Android/Sdk"`).
 
 ## How the renderer is resolved at launch
 
@@ -64,7 +69,7 @@ The override, on a debuggable build:
 adb shell am start -S -n <pkg>/android.app.NativeActivity --es LABELLE_BGFX_RENDERER vulkan
 ```
 
-The extra only applies to that launch. A later launch without it goes back to rules 2–4.
+The extra only applies to that launch. A later launch without it goes back to rules 2–4, so to the provider setting only if the crash guard is clear. A Vulkan launch with the extra is guarded like any other, unless its start mark can't be recorded (it then runs unguarded; see [Rules](#rules)): if it ends before it's [stable](#rules), the next launch without the extra goes to `crash-guard` GLES.
 
 To see what the `auto` rule will see on a device:
 
