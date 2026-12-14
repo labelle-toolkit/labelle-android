@@ -90,7 +90,7 @@ adb shell am start -S -n <pkg>/android.app.NativeActivity --es LABELLE_BGFX_REND
 
 Use `gles` for GLES. A non-debuggable build ignores the extra. The extra bypasses the Vulkan crash guard for this launch only (see [Crash guard](renderer.md#crash-guard)).
 
-A later launch without the extra goes back to the provider setting only if the crash guard is clear. A `vulkan` launch with the extra is guarded like any other Vulkan start, so let it become stable (120 frames and 10 s) before you end it. If it ends earlier, for example through another `am start -S`, the next launch without the extra starts on GLES (`renderer: gles (source: crash-guard; …)`), and so does every later one until the app's `versionCode` or `renderer` setting changes. Launches with `--es LABELLE_BGFX_RENDERER vulkan` still start on Vulkan meanwhile.
+A later launch without the extra goes back to the provider setting only if the crash guard is clear. A `vulkan` launch with the extra is guarded like any other Vulkan start (unless its start mark can't be recorded, in which case it runs unguarded; see [Crash guard](renderer.md#rules)), so let it become stable (120 frames and 10 s) before you end it. If it ends earlier, for example through another `am start -S`, the next launch without the extra starts on GLES (`renderer: gles (source: crash-guard; …)`), and so does every later one until the app's `versionCode` or `renderer` setting changes. Launches with `--es LABELLE_BGFX_RENDERER vulkan` still start on Vulkan meanwhile.
 
 Confirm which renderer started:
 

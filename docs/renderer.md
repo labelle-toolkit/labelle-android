@@ -69,7 +69,7 @@ The override, on a debuggable build:
 adb shell am start -S -n <pkg>/android.app.NativeActivity --es LABELLE_BGFX_RENDERER vulkan
 ```
 
-The extra only applies to that launch. A later launch without it goes back to rules 2–4, so to the provider setting only if the crash guard is clear. A Vulkan launch with the extra is guarded like any other: if it ends before it's [stable](#rules), the next launch without the extra goes to `crash-guard` GLES.
+The extra only applies to that launch. A later launch without it goes back to rules 2–4, so to the provider setting only if the crash guard is clear. A Vulkan launch with the extra is guarded like any other, unless its start mark can't be recorded (it then runs unguarded; see [Rules](#rules)): if it ends before it's [stable](#rules), the next launch without the extra goes to `crash-guard` GLES.
 
 To see what the `auto` rule will see on a device:
 
