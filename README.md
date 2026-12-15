@@ -115,7 +115,7 @@ labelle-bgfx depends on this package for the runtime services, fetched by url+ha
 
 Use labelle-bgfx ≥ 0.30.0 ([labelle-bgfx#158](https://github.com/labelle-toolkit/labelle-bgfx/pull/158)). On Android its build hook (`post_wire`) checks the import the game root gives this plugin, `android`; when that import exists and is a `labelle_android` instance, it points every `labelle_android` import in the graph at it. bgfx's own copy is then unreachable, and the `.so` carries one copy of the JNI C: the plugin's. Without the plugin nothing changes.
 
-The project's plugin pin therefore decides which labelle-android runs, for bgfx too. Keep it API-compatible with the labelle-android release the bgfx version pins (bgfx 0.30.0 pins v0.2.0). CI's `tests/provider/ndk_e2e.py` builds an unmodified bgfx 0.30.0 next to this checkout as the plugin and checks that the JNI C in `libgame.so` is the plugin's copy.
+The project's plugin pin therefore decides which labelle-android runs, for bgfx too. Keep it API-compatible with the labelle-android release the bgfx version pins (bgfx 0.49.0 pins v0.8.0). CI's `tests/provider/ndk_e2e.py` builds an unmodified bgfx 0.49.0 next to this checkout as the plugin and checks that the JNI C in `libgame.so` is the plugin's copy.
 
 ### `providers/android.json` (schema v1)
 
