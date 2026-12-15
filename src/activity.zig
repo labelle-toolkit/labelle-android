@@ -54,8 +54,7 @@
 //! game rather than booting a new one). After a quit its `running` flag stays
 //! false, so the next launch would restore a quit game and finish at once: the
 //! app would look like it cannot start. Ending the process makes the next
-//! launch a cold start, which is what quitting means on desktop too. sokol's
-//! Android backend does the same (`exit(0)` at the end of its `onDestroy`).
+//! launch a cold start, which is what quitting means on desktop too.
 //!
 //! `_exit`, not `exit`: the engine's worker threads (asset loading, audio)
 //! are still running, and `exit` would run C++ static destructors under them.

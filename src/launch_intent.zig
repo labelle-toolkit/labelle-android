@@ -8,8 +8,8 @@
 //! copies the allow-listed ones back into the environment. The engine, the
 //! assembler and games stay unchanged — they keep reading `getenv`.
 //!
-//! Three pieces (labelle-bgfx#139 / labelle-sokol#25, now shared through this
-//! package, labelle-bgfx#149):
+//! Three pieces (labelle-bgfx#139, now shared through this package,
+//! labelle-bgfx#149):
 //!   * `intent_env.zig` — the PURE half: the allow-list and the per-key
 //!     decision (set / revert / keep, the debuggable gate). Host-tested.
 //!   * `jni/intent_extras.c` — the JNI half: `getIntent().getStringExtra`.
@@ -24,8 +24,8 @@
 //!     (unattached to the VM — the JNI half attaches for the call). The
 //!     game's first `getenv` is in `init_fn`, fired on the first INIT_WINDOW,
 //!     which only that loop delivers, so the env is complete first.
-//!   * sokol: from the top of the generated `sokol_main()` on the UI thread
-//!     (already attached), before the render thread that runs `init` exists.
+//!   * a backend whose entry point runs on the UI thread (already attached)
+//!     calls it there, before any thread that runs `init` exists.
 //!
 //! `apply` ends with `renderer.resolve` (labelle-android#27), which decides
 //! and exports `LABELLE_BGFX_RENDERER`; it runs last so its value is final

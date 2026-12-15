@@ -10,8 +10,7 @@
 //! Unlike `labelle-android-gamepad` (which hands its `.c` to the consumer),
 //! this package compiles its own JNI C: it owns the NDK sysroot helper, so it
 //! can wire the Bionic headers onto its own module. The same helper is
-//! exported for consumers (`@import("labelle_android").addAndroidSysroot`),
-//! the way `labelle-sokol/build.zig` re-exports sokol's `emLinkStep`.
+//! exported for consumers (`@import("labelle_android").addAndroidSysroot`).
 const std = @import("std");
 const builtin = @import("builtin");
 
@@ -37,7 +36,7 @@ pub fn isAndroidTarget(t: std.Target) bool {
 }
 
 /// labelle-android#10: the toolkit builds, packages and ships 64-bit Android
-/// only — the labelle CLI's `AbiArch` is `arm64`/`x86_64`, the bgfx/sokol
+/// only — the labelle CLI's `AbiArch` is `arm64`/`x86_64`, the bgfx
 /// hooks accept `-Dandroid_arch=arm64|x86_64`, and shipped APKs carry only
 /// `lib/arm64-v8a`. 32-bit `armeabi-v7a` / `x86` are unsupported (and
 /// `aaudio.zig`'s 64-bit atomics cannot lower on 32-bit ARM). Kept in sync
