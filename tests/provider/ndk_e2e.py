@@ -1,6 +1,6 @@
 """A real APK through the real CLI, the real assembler and the real NDK/SDK.
 
-python tests/provider/ndk_e2e.py --cli <labelle> --bgfx <labelle-bgfx v0.30.0 checkout> [--keep DIR]
+python tests/provider/ndk_e2e.py --cli <labelle> --bgfx <labelle-bgfx v0.49.0 checkout> [--keep DIR]
 
 Writes a tiny bgfx project (one screen-space rectangle, the assembler's
 default launcher icon, an `assets/` tree with a `raw/` packer source) that
@@ -28,10 +28,10 @@ The backend is the given labelle-bgfx checkout, unmodified. bgfx fetches
 labelle-android by url+hash, and the assembler wires the `android` plugin as a
 `.path` dependency (`<project>/.labelle/deps/labelle-android`); Zig does not
 dedupe the two, so before bgfx v0.30.0 the `libgame.so` link failed on
-duplicate `labelle_android_*` symbols (labelle-cli#405 D11). bgfx v0.30.0's
-build hook points every `labelle_android` import at the plugin's module. This
-checks that an unmodified bgfx 0.30.0 plus the provider links, and that the
-one copy of the JNI C in the `.so` is the plugin's.
+duplicate `labelle_android_*` symbols (labelle-cli#405 D11). From v0.30.0
+bgfx's build hook points every `labelle_android` import at the plugin's
+module. This checks that an unmodified bgfx 0.49.0 plus the provider links,
+and that the one copy of the JNI C in the `.so` is the plugin's.
 """
 import argparse
 import json
@@ -44,7 +44,7 @@ import tempfile
 
 p = argparse.ArgumentParser()
 p.add_argument('--cli', required=True)
-p.add_argument('--bgfx', required=True, help='a labelle-bgfx checkout at v0.30.0')
+p.add_argument('--bgfx', required=True, help='a labelle-bgfx checkout at v0.49.0')
 p.add_argument('--keep', help='build the project in this directory and leave it there')
 a = p.parse_args()
 cli = str(Path(a.cli).resolve())
@@ -62,7 +62,9 @@ bt = newest_build_tools()
 apksigner = bt / ('apksigner.bat' if os.name == 'nt' else 'apksigner')
 aapt = bt / f'aapt{exe}'
 
-# The pins Flying Platform ships with (bgfx on Android is verified there).
+# A Zig 0.17.1 set: the core/engine/gfx pins bgfx v0.49.0's own Android
+# fixtures use (`examples/bgfx-android`, `test/android-provider`), and an
+# assembler with `describe` (protocol 7), which labelle-cli v5 requires.
 PROJECT = '''.{{
     .name = "tiny_android",
     .title = "Tiny Android",
@@ -70,17 +72,17 @@ PROJECT = '''.{{
     .height = 600,
     .target_fps = 60,
     .backend = .bgfx,
-    .backend_package = .{{ .name = "bgfx", .repo = "local:{bgfx}", .version = "0.30.0" }},
+    .backend_package = .{{ .name = "bgfx", .repo = "local:{bgfx}", .version = "0.49.0" }},
     .gamepad = .none,
     .y_axis = .up,
     .ecs = .mock,
     .initial_prefab = "main",
     .states = .{{"playing"}},
     .layers = .{{ .{{ .name = "hud", .order = 0, .space = .screen }} }},
-    .core_version = "2.1.0",
-    .engine_version = "3.4.1",
-    .gfx_version = "2.2.0",
-    .assembler_version = "0.115.0",
+    .core_version = "3.0.0",
+    .engine_version = "5.1.1",
+    .gfx_version = "3.0.0",
+    .assembler_version = "0.133.0",
     .android = .{{ .immersive_mode = true }},
     .plugins = .{{ .{{ .name = "android", .repo = "local:{repo}" }} }},
     .provider_config = .{{ .{{ .package = "android", .file = "providers/android.json" }} }},
