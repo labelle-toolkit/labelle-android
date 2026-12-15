@@ -1,10 +1,10 @@
 //! labelle-android — the ONE module root (`labelle_android`).
 //!
-//! Shared Android platform services the labelle backends (bgfx, sokol) used
-//! to carry as per-backend copies (labelle-bgfx#149 phase 1):
+//! Shared Android platform services the labelle Android backends used to
+//! carry as per-backend copies (labelle-bgfx#149 phase 1):
 //!
 //!   * `launch_intent` / `intent_env` — launch-intent `LABELLE_*` extras →
-//!     process environment (labelle-bgfx#139, labelle-sokol#25).
+//!     process environment (labelle-bgfx#139).
 //!   * `debuggable` — is the RUNNING apk `android:debuggable`?
 //!     (labelle-assembler#737; gates the knob file and the screenshot extras.)
 //!   * `relayout` — force a stuck 1x1 restored window to relayout
@@ -36,7 +36,7 @@ const builtin = @import("builtin");
 pub const is_android = builtin.target.abi == .android or builtin.target.abi == .androideabi;
 
 /// The only Android ABIs the toolkit builds, packages and ships (labelle CLI
-/// `AbiArch`, the bgfx/sokol `-Dandroid_arch=arm64|x86_64` hooks): 32-bit
+/// `AbiArch`, the bgfx `-Dandroid_arch=arm64|x86_64` hooks): 32-bit
 /// `armeabi-v7a` / `x86` are not supported. `aaudio`'s lock-free counters
 /// are 64-bit atomics, which 32-bit ARM cannot lower, so fail here with a
 /// clear message instead of an atomics error deep in `aaudio.zig`

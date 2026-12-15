@@ -1,10 +1,10 @@
 /// Launch-intent extras → environment variables: the PURE half.
 ///
-/// The one canonical copy of what labelle-bgfx (`android_intent_env.zig`,
-/// labelle-bgfx#139) and labelle-sokol (labelle-sokol#25) each carried; the
-/// allow-list, the debuggable gate and the per-key decision are identical on
-/// both Android backends, so they live here (labelle-bgfx#149). This is the
-/// sokol superset: it keeps the failed-`setenv` retry the bgfx copy lacked.
+/// The one canonical copy of what the Android backends each carried
+/// (labelle-bgfx `android_intent_env.zig`, labelle-bgfx#139); the allow-list,
+/// the debuggable gate and the per-key decision live here
+/// (labelle-bgfx#149). It keeps the failed-`setenv` retry the bgfx copy
+/// lacked.
 ///
 /// The engine reads its run options from the environment at startup —
 /// `engine.requestedScene()` (`LABELLE_SCENE`), the screenshot request
