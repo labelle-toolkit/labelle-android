@@ -63,7 +63,7 @@ The Android compile-check compiles and links every AAudio entry point (`ensureSt
 | Hook | When | What it does |
 |---|---|---|
 | `package` | after `build` (target `android`) | Packages `zig-out/apk/game.apk` from the core build's `libgame.so`, so `labelle build --platform=android` yields an installable APK. |
-| `deploy` | replaces `run` | Installs that APK (`adb install -r`) and launches it with `am start -S -n <package>/android.app.NativeActivity`, turning the run options (`--scene`, `--profile`, `--screenshot`, `--after`) into `--es LABELLE_*` launch extras. Returns once `am start` does; the arguments after `--` and `--timeout` do not apply on a device. |
+| `deploy` | replaces `run` | Installs that APK (`adb install -r`) and launches it with `am start -S -n <package>/labelle.android.LabelleActivity`, turning the run options (`--scene`, `--profile`, `--screenshot`, `--after`) into `--es LABELLE_*` launch extras. Returns once `am start` does; the arguments after `--` and `--timeout` do not apply on a device. |
 | `bundle` | replaces `bundle` | Packages the release APK into the bundle output directory (`zig-out/bundle/android/`, or `--output`): `<package_name>-<version_name>.apk`, with `versionCode` = `--build-number` (default 1), its size report and the unstripped library. |
 
 The packager is the CLI's, moved (labelle-cli#405): the same APK layout and size.
@@ -73,7 +73,7 @@ The packager is the CLI's, moved (labelle-cli#405): the same APK layout and size
 - **APK.** `aapt package -f -M -I -F [-A assets] [-S res -0 arsc]`, then `jar --update --no-compress` (so `lib/` is stored), `zipalign -f 4` and `apksigner sign`. The launcher icon (`app_icon`, else the assembler's `default_icon.png`) is downscaled to the five mipmap densities.
 - **Signing.** With `signing` in the settings, that keystore signs, its passwords handed to apksigner as `env:`/`file:` sources (never in argv or logs). Without it, the debug keystore at `<LABELLE_HOME or ~/.labelle>/android-debug.keystore` signs (generated with `keytool` on first use), the path the CLI always used, so `adb install -r` keeps updating an installed CLI-built APK. A relative `LABELLE_HOME` is resolved against the project directory; export an absolute one if you run labelle from elsewhere.
 - **Failures leave no APK.** Everything is staged under `zig-out/apk/.staging-<pid>/` and the signed APK is renamed into place only after every tool succeeded; the previous `zig-out/apk/` is removed first. `zig-out/apk/package.json` records the `libgame.so` digest the APK was packaged from.
-- **Not yet:** `load_assets_from_apk` (a non-empty `apk_assets.json` is refused, [assembler #759](https://github.com/labelle-toolkit/labelle-assembler/issues/759)), fat APKs and the emulator ABI (`abis` is arm64 only), and `labelle android studio`. The manifest is the backend-neutral NativeActivity (`android.app.lib_name = game`); only bgfx is verified through this packager.
+- **Not yet:** `load_assets_from_apk` (a non-empty `apk_assets.json` is refused, [assembler #759](https://github.com/labelle-toolkit/labelle-assembler/issues/759)), fat APKs and the emulator ABI (`abis` is arm64 only), and `labelle android studio`. The manifest is backend-neutral: its one activity, `labelle.android.LabelleActivity`, is the stock `android.app.NativeActivity` plus a working on-screen keyboard (`android.app.lib_name = game`); only bgfx is verified through this packager.
 
 Outputs, under the generated target directory `.labelle/<backend>_android/`:
 

@@ -85,7 +85,7 @@ In a **debuggable** build (`"debuggable": true` in `providers/android.json`), a 
 
 ```sh
 adb logcat -c
-adb shell am start -S -n <pkg>/android.app.NativeActivity --es LABELLE_BGFX_RENDERER vulkan
+adb shell am start -S -n <pkg>/labelle.android.LabelleActivity --es LABELLE_BGFX_RENDERER vulkan
 ```
 
 Use `gles` for GLES. A non-debuggable build ignores the extra. The extra bypasses the Vulkan crash guard for this launch only (see [Crash guard](renderer.md#crash-guard)).
