@@ -1,5 +1,5 @@
-// Read the launch intent's string extras (labelle-bgfx#139 / labelle-sokol#25,
-// shared through labelle-android since labelle-bgfx#149).
+// Read the launch intent's string extras (labelle-bgfx#139, shared through
+// labelle-android since labelle-bgfx#149).
 //
 // `labelle run --platform=android --scene=X` launches the activity with
 // `am start ... --es LABELLE_SCENE X` (labelle-cli#397), because an app the
@@ -22,9 +22,9 @@
 #include <stddef.h>
 #include <string.h>
 
-// Resolve a JNIEnv for the calling thread. sokol's `sokol_main()` runs on the
-// UI thread, which the VM already has attached; bgfx's `android_main` runs on
-// the glue's own thread, which native_app_glue never attaches. Attach if
+// Resolve a JNIEnv for the calling thread. A caller on the UI thread is
+// already attached to the VM; bgfx's `android_main` runs on the glue's own
+// thread, which native_app_glue never attaches. Attach if
 // needed and report it, so the caller detaches only what WE attached
 // (detaching a thread someone else attached would tear down their env).
 JNIEnv *labelle_android_acquire_env(JavaVM *vm, int *we_attached) {

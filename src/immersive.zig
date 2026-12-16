@@ -24,7 +24,7 @@
 //! has to go through JNI from C/Zig. The caller passes the
 //! `ANativeActivity*`, which exposes a `JavaVM*`, a main-thread
 //! `JNIEnv*`, and the activity `jobject`. This module links no
-//! backend-specific (`sapp_*`/sokol) symbol.
+//! backend-specific symbol.
 //!
 //! We use **two paths**, picked at runtime by API level:
 //!
@@ -54,57 +54,20 @@
 //!
 //! ## The UI-thread problem
 //!
-//! sokol_app's Android backend runs the game's `init` / `frame` /
-//! `event` callbacks on a **dedicated render thread** it spawns in
-//! `ANativeActivity_onCreate` (`_sapp_android_loop`). Calling
+//! An Android app shell typically runs the game's `init` / `frame` /
+//! `event` callbacks on a **dedicated thread** (a render thread it
+//! spawns in `ANativeActivity_onCreate`, or native_app_glue's app
+//! thread), not on the UI thread. Calling
 //! `View.setSystemUiVisibility` from that thread throws
 //! `CalledFromWrongThreadException` — decor-view mutation must happen
 //! on the Android UI/main thread.
 //!
-//! Rather than attach the render thread to the JVM and post a Java
-//! `Runnable` (which would mean fabricating a `Runnable` subclass from
-//! JNI — painful with no Java code, and impossible on Android where
-//! `DefineClass` needs dex, not JVM `.class` bytecode), we **chain
-//! `ANativeActivityCallbacks` entries**. The framework invokes those
-//! callbacks *on the UI thread*, and the `ANativeActivity.env` field is
-//! a valid UI-thread `JNIEnv*` while one runs. No thread attach, no
-//! `Runnable`, no wrong-thread exception.
-//!
-//! ## Hiding the bars *at launch* — why two chained callbacks
-//!
-//! `enable()` is emitted by the assembler into the
-//! generated `main.zig`'s `sokol_main()`. sokol's
-//! `ANativeActivity_onCreate` calls `sokol_main()` **on the UI thread**
-//! *before* it registers its own `ANativeActivityCallbacks` entries —
-//! so `enable()` runs UI-thread-side, early, with the
-//! `ANativeActivity*` already available.
-//!
-//! It would be tempting to chain `onWindowFocusChanged` right there,
-//! but sokol *overwrites* that slot moments later in `onCreate` — our
-//! pointer would not survive. The Android launch sequence then delivers
-//! the window's **first** `onWindowFocusChanged(true)` to sokol's
-//! handler, and a hook installed only from the render-thread `init`
-//! callback (which runs *after* that first focus event) misses it: the
-//! bars stay visible until the player happens to background+foreground
-//! the app. "Hidden at launch" is the behaviour that actually matters.
-//!
-//! The fix uses a slot sokol leaves **unset**: `onContentRectChanged`
-//! (its registration line in `ANativeActivity_onCreate` is commented
-//! out). We install `contentRectHook` there from `sokol_main()`; sokol
-//! never clobbers it. The framework fires `onContentRectChanged` on the
-//! UI thread once the activity's content rect is established at launch
-//! — late enough that `getWindow()/getInsetsController()` resolve, so
-//! the very first invocation hides the bars at launch.
-//!
-//! `contentRectHook`, on its first run, also chains
-//! `onWindowFocusChanged` — by then sokol *has* registered its own
-//! handler, so our chain forwards to sokol's and survives.
-//! `onWindowFocusChanged(hasFocus=true)` fires every time the app
-//! regains focus (returning from the notification shade, the recents
-//! switcher, etc.), which is precisely when immersive-sticky flags can
-//! get cleared — so it serves as the ongoing re-apply hook.
-
-const std = @import("std");
+//! So the bars are hidden from a framework callback, which Android
+//! invokes *on the UI thread*: there the `ANativeActivity.env` field is
+//! a valid UI-thread `JNIEnv*`, so no thread attach and no Java
+//! `Runnable` are needed. The bgfx shell chains `onWindowFocusChanged`
+//! (it fires at launch and on every focus regain) and calls
+//! `applyUiThread` from it.
 
 /// All the JNI machinery below is gated on this so non-Android builds
 /// compile to nothing.
@@ -256,39 +219,12 @@ const JNINativeInterface = extern struct {
 /// `JNIEnv*`, so that field is typed `?*JNIEnv`.
 const JNIEnv = *const JNINativeInterface;
 
-/// `android/native_activity.h` — `ANativeActivityCallbacks`. Every
-/// entry is invoked by the framework on the UI/main thread. Field
-/// order is ABI-load-bearing: it must match the NDK header exactly so
-/// our chained `onWindowFocusChanged` lands in the right slot.
-const ANativeActivityCallbacks = extern struct {
-    onStart: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onResume: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onSaveInstanceState: ?*const anyopaque,
-    onPause: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onStop: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onDestroy: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onWindowFocusChanged: ?*const fn (*ANativeActivity, c_int) callconv(.c) void,
-    onNativeWindowCreated: ?*const anyopaque,
-    onNativeWindowResized: ?*const anyopaque,
-    onNativeWindowRedrawNeeded: ?*const anyopaque,
-    onNativeWindowDestroyed: ?*const anyopaque,
-    onInputQueueCreated: ?*const anyopaque,
-    onInputQueueDestroyed: ?*const anyopaque,
-    // `void (*)(ANativeActivity*, const ARect*)`. The `ARect*` is opaque
-    // here — `contentRectHook` never reads it. sokol leaves this slot
-    // UNSET (its `ANativeActivity_onCreate` has the registration line
-    // commented out), which is exactly why we install our launch hook
-    // here: sokol never overwrites it.
-    onContentRectChanged: ?*const fn (*ANativeActivity, ?*const anyopaque) callconv(.c) void,
-    onConfigurationChanged: ?*const fn (*ANativeActivity) callconv(.c) void,
-    onLowMemory: ?*const fn (*ANativeActivity) callconv(.c) void,
-};
-
 /// `android/native_activity.h` — `ANativeActivity`. Only the leading
 /// fields we touch are typed; the trailing path/asset-manager fields
 /// are an opaque tail.
 const ANativeActivity = extern struct {
-    callbacks: *ANativeActivityCallbacks,
+    // `ANativeActivityCallbacks*` — never touched here, typed opaque.
+    callbacks: *anyopaque,
     vm: ?*anyopaque,
     // C type is `JNIEnv*` — a pointer to the `JNIEnv` table pointer,
     // i.e. a double pointer to `JNINativeInterface`.
@@ -340,109 +276,12 @@ fn logWarn(comptime msg: [:0]const u8) void {
     if (comptime is_android) _ = __android_log_write(ANDROID_LOG_WARN, "labelle", msg);
 }
 
-// ── Module state ──────────────────────────────────────────────────
-//
-// Both globals are written on the sokol render thread (in
-// `enable`) and read on the Android UI thread (in
-// `focusChangedHook`), so they MUST be atomic — a plain `var` is a
-// data race. Single globals are fine: there is exactly one
-// `NativeActivity` per process.
-//
-// `FocusCb` is the callback function-pointer type; we store the
-// original pointer as a `usize` in an `std.atomic.Value` (an optional
-// function pointer is not a valid atomic payload type, but its raw
-// address bits are). `0` means "no original callback".
-const FocusCb = *const fn (*ANativeActivity, c_int) callconv(.c) void;
-
-/// The original `onWindowFocusChanged` pointer sokol installed, saved
-/// so our chained callback can still forward to it. Raw address bits;
-/// `0` == none.
-var saved_focus_cb: std.atomic.Value(usize) = std.atomic.Value(usize).init(0);
-
-// Install guards: none are kept here. Whether a hook is installed is read
-// from the activity's own callbacks table (does the slot already hold our
-// hook?). A process-wide flag, or the activity's address, would go stale
-// when Android recreates the `NativeActivity` in the same process (an
-// unhandled configuration change): the new activity has a fresh callbacks
-// table — possibly at the old, freed address — and `sokol_main()` calls
-// `enable()` again for it. Both installs run on the one UI thread
-// (`sokol_main()`, and `contentRectHook` from the framework), so the
-// check-then-write needs no atomic.
-
-/// Our replacement `onWindowFocusChanged`. Runs on the UI thread, so
-/// `activity.env` is a valid `JNIEnv*` for decor-view mutation.
-fn focusChangedHook(activity: *ANativeActivity, has_focus: c_int) callconv(.c) void {
-    // Forward to sokol's original handler first so its lifecycle
-    // bookkeeping (RESUMED/SUSPENDED, frame-callback gating) is intact.
-    // `enable` publishes `saved_focus_cb` *before* it
-    // installs `focusChangedHook` into the callbacks struct, so by the
-    // time this hook can fire the load below always sees the real bits.
-    const saved_bits = saved_focus_cb.load(.seq_cst);
-    if (saved_bits != 0) {
-        const orig: FocusCb = @ptrFromInt(saved_bits);
-        orig(activity, has_focus);
-    }
-
-    // Only (re)apply when the window has focus. On focus loss the
-    // system shows the bars anyway; re-applying on the next focus gain
-    // is the correct immersive-sticky lifecycle.
-    if (has_focus != 0) applyImmersive(activity);
-}
-
-/// Chain sokol's `onWindowFocusChanged` so immersive is re-applied on
-/// every focus regain (notification shade, recents switcher, …).
-///
-/// Called from `contentRectHook` — i.e. on the UI thread, *after*
-/// sokol's `ANativeActivity_onCreate` has registered its own
-/// `onWindowFocusChanged` handler — so the saved pointer is sokol's
-/// real handler and our chain survives. (`enable()` runs
-/// too early to do this itself: sokol overwrites the slot right after
-/// `sokol_main()` returns.)
-///
-/// Ordering is load-bearing: publish `saved_focus_cb` *before* writing
-/// `focusChangedHook` into the callbacks struct, so the hook never
-/// reads a `saved_focus_cb` that has not been written yet.
-fn installFocusChain(activity: *ANativeActivity) void {
-    // Already chained on THIS callbacks table (a later content-rect change).
-    if (activity.callbacks.onWindowFocusChanged == &focusChangedHook) return;
-    const orig_bits: usize = if (activity.callbacks.onWindowFocusChanged) |cb|
-        @intFromPtr(cb)
-    else
-        0;
-    saved_focus_cb.store(orig_bits, .seq_cst);
-    activity.callbacks.onWindowFocusChanged = &focusChangedHook;
-    logInfo("immersive: focus-callback hook installed");
-}
-
-/// Our chained `onContentRectChanged`. The framework fires this on the
-/// UI thread once the activity's content rect is established at launch
-/// (and on later content-rect changes), so `activity.env` is a valid
-/// UI-thread `JNIEnv*` and the decor-view / `WindowInsetsController`
-/// JNI calls are thread-legal here.
-///
-/// This is the hook that hides the bars **at launch**: its first
-/// invocation runs early enough that a normal launch never shows the
-/// system bars to the player. On that first run it also installs the
-/// `onWindowFocusChanged` chain for the ongoing focus-regain re-apply.
-fn contentRectHook(activity: *ANativeActivity, rect: ?*const anyopaque) callconv(.c) void {
-    _ = rect; // unused — we re-apply immersive regardless of the rect
-    // Install the focus-regain re-apply chain on the first run. Done
-    // here (not in `enable`) because by now sokol has
-    // registered its own `onWindowFocusChanged`, so the chain forwards
-    // correctly instead of being overwritten.
-    installFocusChain(activity);
-    applyImmersive(activity);
-}
-
 /// Perform the JNI calls that hide the system bars, using the
 /// `ANativeActivity`'s own `env`. MUST be called on the Android UI/main
 /// thread — the only thread where `activity.env` is the valid `JNIEnv*`
-/// AND where `WindowInsetsController.hide()` is legal. Both immersive
-/// entry points satisfy that:
-///   * sokol's `onWindowFocusChanged` / `onContentRectChanged` hooks (the
-///     framework invokes them on the UI thread), and
-///   * `applyUiThread`, which the bgfx shell calls from its
-///     chained `onWindowFocusChanged` (also a UI-thread framework callback).
+/// AND where `WindowInsetsController.hide()` is legal. `applyUiThread`
+/// satisfies that: the bgfx shell calls it from its chained
+/// `onWindowFocusChanged` (a UI-thread framework callback).
 fn applyImmersive(activity: *ANativeActivity) void {
     const env_ptr = activity.env orelse {
         logWarn("immersive: ANativeActivity.env is null, skipping");
@@ -453,7 +292,7 @@ fn applyImmersive(activity: *ANativeActivity) void {
 
 /// Perform the JNI calls that hide the system bars with an **explicit**
 /// `JNIEnv*` and the activity `jobject`. Split out from `applyImmersive`
-/// to keep the env/object plumbing in one place; both callers pass the
+/// to keep the env/object plumbing in one place; the caller passes the
 /// UI-thread `activity.env`. `env_ptr` MUST be valid for the calling
 /// (UI) thread; `activity_obj` is the activity instance
 /// (`ANativeActivity.clazz`).
@@ -669,74 +508,24 @@ fn clearException(env: *JNIEnv) bool {
     return true;
 }
 
-/// Enable Android immersive mode for the running game: hide the status
-/// bar and the navigation bar in immersive-sticky mode.
-///
-/// `activity` is the running `ANativeActivity*` (opaque), which the
-/// generated `main.zig` reads from labelle-core's backend seam. A null
-/// activity is a graceful no-op (no backend registered a context).
-///
-/// **Call site:** the assembler emits this in the generated
-/// `main.zig`'s `sokol_main()`. sokol's `ANativeActivity_onCreate`
-/// invokes `sokol_main()` **on the UI thread**, *before* it registers
-/// its own `ANativeActivityCallbacks` — so this runs UI-thread-side and
-/// early, with the `ANativeActivity*` already populated.
-///
-/// It does NOT touch the decor view itself (that would need the window
-/// to exist and is deferred). It only installs `contentRectHook` into
-/// the `onContentRectChanged` slot — a slot sokol leaves unset, so it
-/// is not clobbered. The framework fires `onContentRectChanged` on the
-/// UI thread once the content rect is established at launch; that first
-/// invocation hides the bars **at launch**, and also chains
-/// `onWindowFocusChanged` for the ongoing focus-regain re-apply.
-///
-/// A no-op off Android, so the generated `main.zig` needs no `comptime`
-/// branching of its own.
-pub fn enable(activity: ?*anyopaque) void {
-    if (comptime !is_android) return;
-    const na: *ANativeActivity = @ptrCast(@alignCast(activity orelse {
-        logWarn("immersive: no ANativeActivity (no AndroidBackendContext registered?)");
-        return;
-    }));
-
-    // Already installed on THIS callbacks table (a double `enable()`).
-    // A recreated activity has a fresh table, so it gets its own hook.
-    if (na.callbacks.onContentRectChanged == &contentRectHook) return;
-
-    // Install our hook into `onContentRectChanged`. sokol's
-    // `ANativeActivity_onCreate` leaves this slot unset (its
-    // registration line is commented out), so — unlike
-    // `onWindowFocusChanged`, which sokol overwrites moments after
-    // `sokol_main()` returns — our pointer survives. The framework
-    // fires it on the UI thread at launch; `contentRectHook` performs
-    // the launch apply and chains the focus callback from there.
-    na.callbacks.onContentRectChanged = &contentRectHook;
-
-    logInfo("immersive: content-rect hook installed");
-}
-
 /// Hide the system bars from a **UI-thread** caller — the immersive entry
 /// point for backends whose app shell owns the `ANativeActivityCallbacks`
 /// (the bgfx backend, built on `native_app_glue`).
 ///
-/// **Why a UI-thread entry, and why the hook-based `enable()` can't be
-/// used here.** native_app_glue OWNS `onContentRectChanged` (it posts
-/// `APP_CMD_CONTENT_RECT_CHANGED`), so the launch hook in `enable()`
-/// installs too late / clobbers the glue and never fires. And the bars
-/// cannot be hidden from the glue's app thread (where the game's frame
-/// loop runs): `WindowInsetsController.hide()` MUST run on the Android
+/// **Why a UI-thread entry.** The bars cannot be hidden from the glue's
+/// app thread (where the game's frame loop runs):
+/// `WindowInsetsController.hide()` MUST run on the Android
 /// UI/main thread — Android throws `CalledFromWrongThread`-style
 /// exceptions otherwise, even from a thread freshly attached to the JVM
 /// (verified on-device: a frame-loop call attached the thread fine but the
 /// `hide()` JNI call still threw).
 ///
-/// So the bgfx shell instead chains `onWindowFocusChanged` — a framework
+/// So the bgfx shell chains `onWindowFocusChanged` — a framework
 /// callback the OS invokes ON THE UI THREAD, at launch (first focus gain)
 /// and on every focus regain — and the generated `main.zig` calls THIS
 /// function from there (via the shell's `setImmersiveCallback`). Running
 /// on the UI thread, the activity's own `ANativeActivity.env` is the
-/// correct `JNIEnv*`, so `applyImmersive` works exactly as it does on the
-/// sokol callback path.
+/// correct `JNIEnv*` for `applyImmersive`.
 ///
 /// Idempotent — safe to call on every focus gain. A graceful no-op off
 /// Android or when `activity` is null.
@@ -749,10 +538,8 @@ pub fn applyUiThread(activity: ?*anyopaque) void {
     applyImmersive(na);
 }
 
-test "enable and applyUiThread are no-ops off Android, whatever the pointer" {
+test "applyUiThread is a no-op off Android, whatever the pointer" {
     if (comptime is_android) return error.SkipZigTest;
-    enable(null);
     applyUiThread(null);
-    enable(@ptrFromInt(0x1000));
     applyUiThread(@ptrFromInt(0x1000));
 }

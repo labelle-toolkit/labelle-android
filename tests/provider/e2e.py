@@ -60,14 +60,30 @@ def png(w, h):
         return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 
+def flag(*names):
+    # labelle-cli v5 passes `--target` and no `--backend` (cli#471 D4: the
+    # backend comes from `describe`); older CLIs passed `--platform`/`--backend`.
+    for name in names:
+        if name in argv:
+            return argv[argv.index(name) + 1]
+    return None
+
 if argv and argv[0] == "--protocol-version":
     print(99)
+elif argv and argv[0] == "describe":
+    # labelle.describe/v1 (cli#471 D3): the CLI reads the target dir and the
+    # backend from here. The fixture project is `.backend = .bgfx`.
+    import json
+    target_name = flag("--target")
+    print(json.dumps({"schema": "labelle.describe/v1", "target": target_name,
+                      "target_dir": ".labelle/bgfx_" + target_name,
+                      "backend": {"name": "bgfx"}, "asset_format": "png", "supported": True}))
 elif argv and argv[0] == "install":
     print("FIXTURE_INSTALL_DONE", file=sys.stderr, flush=True)
 elif argv and argv[0] == "generate":
     root = Path(argv[argv.index("--project-root") + 1])
-    backend = argv[argv.index("--backend") + 1]
-    platform_name = argv[argv.index("--platform") + 1]
+    backend = flag("--backend") or "bgfx"
+    platform_name = flag("--target", "--platform")
     target = root / ".labelle" / f"{backend}_{platform_name}"
     target.mkdir(parents=True, exist_ok=True)
     (target / "build.zig").write_text(

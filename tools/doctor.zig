@@ -9,7 +9,7 @@
 //!
 //!     {"id":"android", "required":true, "ok":bool, "items":[...]}
 //!
-//! one item per probe in the shape labelle-studio's ToolchainGate reads
+//! one item per probe in the shape the CLI's doctor JSON consumers read
 //! (`id`, `name`, `ok`, `fixable`, `size_mb`, `action`, `detail`, `hint`).
 //! The capability is ok when every REQUIRED tool is present; an optional
 //! miss (llvm-strip) is an item with `ok: false` that does not fail it.
