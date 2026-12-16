@@ -519,16 +519,16 @@ test "output scans: .unknown entry kinds are resolved by a no-follow stat before
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, "raylib_android");
-    try tmp.dir.createDirPath(io, "raylib_desktop");
+    try tmp.dir.createDirPath(io, "bgfx_android");
+    try tmp.dir.createDirPath(io, "bgfx_desktop");
     try tmp.dir.writeFile(io, .{ .sub_path = "notes_android", .data = "" });
     try tmp.dir.writeFile(io, .{ .sub_path = "g-1.0.apk", .data = "APK" });
     try tmp.dir.createDirPath(io, "dir.apk");
 
     // What an NFS/FUSE iterator reports: every kind `.unknown`.
-    try std.testing.expect(try isOutputDir(io, tmp.dir, "raylib_android", .unknown));
+    try std.testing.expect(try isOutputDir(io, tmp.dir, "bgfx_android", .unknown));
     try std.testing.expect(!try isOutputDir(io, tmp.dir, "notes_android", .unknown));
-    try std.testing.expect(!try isOutputDir(io, tmp.dir, "raylib_desktop", .unknown));
+    try std.testing.expect(!try isOutputDir(io, tmp.dir, "bgfx_desktop", .unknown));
     try std.testing.expect(try isBundledApk(io, tmp.dir, "g-1.0.apk", .unknown));
     try std.testing.expect(!try isBundledApk(io, tmp.dir, "dir.apk", .unknown));
     // Known kinds decide without a stat (the names do not exist).
@@ -537,7 +537,7 @@ test "output scans: .unknown entry kinds are resolved by a no-follow stat before
     try std.testing.expect(!try isBundledApk(io, tmp.dir, "absent.apk", .sym_link));
     if (builtin.target.os.tag != .windows) {
         // A symlink stays a symlink (not followed), as on any other filesystem.
-        try tmp.dir.symLink(io, "raylib_android", "link_android", .{});
+        try tmp.dir.symLink(io, "bgfx_android", "link_android", .{});
         try std.testing.expect(!try isOutputDir(io, tmp.dir, "link_android", .unknown));
     }
 }
