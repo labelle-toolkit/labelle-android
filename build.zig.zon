@@ -8,6 +8,9 @@
         "build.zig",
         "build.zig.zon",
         "plugin.labelle",
+        // The platform provider hook (#59): build.zig imports it and the
+        // assembler stages it, so the fetched package must carry it.
+        "platform.hook.zig",
         "README.md",
         "java",
         "src",

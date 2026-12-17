@@ -49,6 +49,10 @@ jobs:
       - name: Run unit tests
         if: runner.os != 'Windows'
         run: zig build test --summary all
+      # labelle-android#59: platform.hook.zig `configure`/`wire` against a
+      # fake NDK (arm64 + x86_64 paths, missing NDK, missing glue, 32-bit).
+      - name: Platform hook (fake NDK)
+        run: python tests/platform_hook/e2e.py
 
   android-compile-check:
     name: Android compile-check (aarch64-linux-android, NDK)
@@ -73,6 +77,12 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: zig build test -Dtarget=aarch64-linux-android --summary all
+      # labelle-android#59: a real libgame.so for arm64 and x86_64 linked
+      # through the hook's libc.txt.
+      - name: Platform hook links a game .so (real NDK)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: python3 tests/platform_hook/e2e.py --real-ndk
       # labelle-android#10: 32-bit Android (armeabi-v7a) is unsupported. The
       # build must fail with the clear 64-bit-only message, not atomics errors.
       - name: 32-bit Android fails with the unsupported-ABI message
