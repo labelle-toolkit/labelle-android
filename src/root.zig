@@ -61,6 +61,7 @@ pub const crash_guard = @import("crash_guard.zig");
 pub const activity = @import("activity.zig");
 pub const assets = @import("assets.zig");
 pub const text_input = @import("text_input.zig");
+pub const runtime = @import("runtime.zig");
 
 test {
     // Explicit refs: a lazily-referenced file's tests are otherwise never
@@ -77,4 +78,5 @@ test {
     _ = activity;
     _ = assets;
     _ = text_input;
+    _ = runtime;
 }
