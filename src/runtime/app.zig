@@ -389,7 +389,7 @@ pub fn Runtime(comptime core: type) type {
 
         /// Every input event goes to the `core.android` listeners (the
         /// renderer's touch/gamepad translation, a plugin's input source).
-        fn onInputEvent(_: *android_app, event: *AInputEvent) callconv(.c) c_int {
+        pub fn onInputEvent(_: *android_app, event: *AInputEvent) callconv(.c) c_int {
             return if (core.android.dispatchInputEvent(@ptrCast(event))) 1 else 0;
         }
 
@@ -562,6 +562,30 @@ pub fn Runtime(comptime core: type) type {
 
 // ── Host tests (the pure helpers; the glue is covered by the NDK check) ──
 const testing = std.testing;
+
+test "input goes to the game's core.android listeners; a consumed event is handled (#60)" {
+    const FakeCore = struct {
+        pub const platform = struct {};
+        pub const android = struct {
+            pub const CoreEvent = opaque {};
+            var seen: usize = 0;
+            var consume = false;
+            pub fn dispatchInputEvent(event: *CoreEvent) bool {
+                _ = event;
+                seen += 1;
+                return consume;
+            }
+        };
+    };
+    const R = Runtime(FakeCore);
+    var dummy: u8 = 0;
+    const event: *AInputEvent = @ptrCast(&dummy);
+    var app: android_app = undefined;
+    try testing.expectEqual(@as(c_int, 0), R.onInputEvent(&app, event));
+    FakeCore.android.consume = true;
+    try testing.expectEqual(@as(c_int, 1), R.onInputEvent(&app, event));
+    try testing.expectEqual(@as(usize, 2), FakeCore.android.seen);
+}
 
 test "isDegenerateSurface: the 1x1 restore placeholder, not real surfaces (#127)" {
     try testing.expect(isDegenerateSurface(1, 1));
