@@ -9,17 +9,28 @@
 //! Everything it does to the outside world goes through `Host`, a comptime
 //! type the real runtime fills with the glue/`core.platform` calls and the
 //! host tests fill with a recorder, so the whole state machine runs on the
-//! host without an NDK. It does no locking: the runtime holds its process
-//! mutex around every call, the same contract the arbiter has.
+//! host without an NDK.
 //!
-//! `Host` must provide (all `fn (...) void` unless noted):
-//!   * `surfaceCreated(window: Window, width: u32, height: u32)`,
-//!     `surfaceDestroyed()`, `surfaceResized(width: u32, height: u32)`,
+//! Locking: `Shared` (the arbiter) is touched from every instance's thread,
+//! so each access is bracketed by `host.lock()` / `host.unlock()` (the
+//! runtime's process mutex). The lock is NEVER held across a `Host` effect
+//! that brings the renderer up or down, as in the bgfx shell: a claim
+//! reserves the context before `surfaceCreated` runs, and the owner releases
+//! it only after `surfaceDestroyed` returned, so no other instance can touch
+//! the renderer in between. `init_done` is only touched by the owner.
+//!
+//! `Host` must provide (all `fn (self: *Host, ...) void`):
+//!   * `surfaceCreated(window: Window, width: i32, height: i32)`,
+//!     `surfaceDestroyed()`, `surfaceResized(width: i32, height: i32)`,
 //!     `paused()`, `resumed()`: the `core.platform` calls;
 //!   * `gameInit()`, `gameSurfaceLost()`, `gameSurfaceRestored()`: the
 //!     game's callbacks (each optional on the runtime side, never here);
-//!   * `wakeOwner()`: wake the current owner's looper so it notices it must
-//!     yield.
+//!   * `lock()`, `unlock()`: the process mutex;
+//!   * under the lock: `claimed(claim: Arbiter.Claim)` after every claim
+//!     (wake the owner on `requested_yield`, park on `wait`, adopt the
+//!     process-wide accessors on a grant), `released()` after this instance
+//!     gave the context up or dropped its reservation (wake parked
+//!     instances), and `ended()` once the instance is gone.
 //!
 //! The ordering contract (unchanged from the bgfx shell):
 //!   * up:   `surfaceCreated` → `gameInit` (first time in the process) or
@@ -46,12 +57,12 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
 
         pub const Event = union(enum) {
             /// APP_CMD_INIT_WINDOW: a window is available, with its size.
-            window_created: struct { window: Window, width: u32, height: u32 },
+            window_created: struct { window: Window, width: i32, height: i32 },
             /// APP_CMD_TERM_WINDOW.
             window_destroyed,
             /// WINDOW_RESIZED / CONFIG_CHANGED / CONTENT_RECT_CHANGED, with
             /// the LIVE window size.
-            window_resized: struct { width: u32, height: u32 },
+            window_resized: struct { width: i32, height: i32 },
             /// PAUSE / STOP / LOST_FOCUS.
             pause,
             /// RESUME / START / GAINED_FOCUS.
@@ -68,14 +79,16 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
             /// The window the glue last gave us (whether or not we own the
             /// renderer yet).
             window: ?Window = null,
-            width: u32 = 0,
-            height: u32 = 0,
+            width: i32 = 0,
+            height: i32 = 0,
             /// `surfaceCreated` was called for `window` and not yet undone.
             surface_up: bool = false,
             is_paused: bool = false,
             destroyed: bool = false,
 
             pub fn begin(shared: *Shared, host: *Host, id: Id) Instance {
+                host.lock();
+                defer host.unlock();
                 return .{ .id = id, .gen = shared.arbiter.begin(), .shared = shared, .host = host };
             }
 
@@ -92,7 +105,12 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
                     .window_destroyed => {
                         self.down();
                         self.window = null;
+                        // No window, no claim: drop a reservation made while
+                        // waiting, and let parked instances retry.
+                        self.host.lock();
+                        defer self.host.unlock();
                         self.shared.arbiter.withdraw(self.id);
+                        self.host.released();
                     },
                     .window_resized => |s| {
                         if (self.window == null) return;
@@ -112,8 +130,12 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
                     .destroy => {
                         self.down();
                         self.window = null;
-                        self.shared.arbiter.end(self.id);
                         self.destroyed = true;
+                        self.host.lock();
+                        defer self.host.unlock();
+                        self.shared.arbiter.end(self.id);
+                        self.host.ended();
+                        self.host.released();
                     },
                 }
             }
@@ -123,7 +145,10 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
             /// instance owns a live surface (the runtime ticks then).
             pub fn poll(self: *Instance) bool {
                 if (self.destroyed) return false;
-                if (self.shared.arbiter.shouldYield(self.id)) self.down();
+                self.host.lock();
+                const yield = self.shared.arbiter.shouldYield(self.id);
+                self.host.unlock();
+                if (yield) self.down();
                 if (!self.surface_up and self.window != null) self.tryUp();
                 return self.surface_up;
             }
@@ -135,13 +160,13 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
 
             fn tryUp(self: *Instance) void {
                 const window = self.window orelse return;
-                switch (self.shared.arbiter.claim(self.id, self.gen)) {
+                self.host.lock();
+                const claim = self.shared.arbiter.claim(self.id, self.gen);
+                self.host.claimed(claim);
+                self.host.unlock();
+                switch (claim) {
                     .granted, .already_owner => {},
-                    .requested_yield => {
-                        self.host.wakeOwner();
-                        return;
-                    },
-                    .wait => return,
+                    .requested_yield, .wait => return,
                 }
                 self.host.surfaceCreated(window, self.width, self.height);
                 self.surface_up = true;
@@ -159,7 +184,10 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
                 self.host.gameSurfaceLost();
                 self.host.surfaceDestroyed();
                 self.surface_up = false;
+                self.host.lock();
+                defer self.host.unlock();
                 self.shared.arbiter.release(self.id);
+                self.host.released();
             }
         };
     };
@@ -174,23 +202,27 @@ const Fake = struct {
     /// destroyed, and must never be created twice.
     live: ?u32 = null,
     renderer_paused: bool = false,
+    /// The process mutex: never held across a renderer effect.
+    locked: bool = false,
 
     fn put(self: *Fake, comptime fmt: []const u8, args: anytype) void {
         if (self.log.items.len != 0) self.log.append(testing.allocator, ' ') catch unreachable;
         self.log.print(testing.allocator, fmt, args) catch unreachable;
     }
-    pub fn surfaceCreated(self: *Fake, window: u32, w: u32, h: u32) void {
+    pub fn surfaceCreated(self: *Fake, window: u32, w: i32, h: i32) void {
+        std.debug.assert(!self.locked);
         std.debug.assert(self.live == null);
         self.live = window;
         self.put("created:{d}:{d}x{d}", .{ window, w, h });
     }
     pub fn surfaceDestroyed(self: *Fake) void {
+        std.debug.assert(!self.locked);
         std.debug.assert(self.live != null);
         self.live = null;
         self.renderer_paused = false;
         self.put("destroyed", .{});
     }
-    pub fn surfaceResized(self: *Fake, w: u32, h: u32) void {
+    pub fn surfaceResized(self: *Fake, w: i32, h: i32) void {
         std.debug.assert(self.live != null);
         self.put("resized:{d}x{d}", .{ w, h });
     }
@@ -212,8 +244,23 @@ const Fake = struct {
     pub fn gameSurfaceRestored(self: *Fake) void {
         self.put("restored", .{});
     }
-    pub fn wakeOwner(self: *Fake) void {
-        self.put("wake", .{});
+    pub fn lock(self: *Fake) void {
+        std.debug.assert(!self.locked);
+        self.locked = true;
+    }
+    pub fn unlock(self: *Fake) void {
+        std.debug.assert(self.locked);
+        self.locked = false;
+    }
+    pub fn claimed(self: *Fake, claim: L.Arbiter.Claim) void {
+        std.debug.assert(self.locked);
+        if (claim == .requested_yield) self.put("wake", .{});
+    }
+    pub fn released(self: *Fake) void {
+        std.debug.assert(self.locked);
+    }
+    pub fn ended(self: *Fake) void {
+        std.debug.assert(self.locked);
     }
     fn expect(self: *Fake, want: []const u8) !void {
         try testing.expectEqualStrings(want, self.log.items);
