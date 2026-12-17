@@ -25,7 +25,7 @@ v0.1.x shipped the runtime services only. The runtime extraction, phase 1a–1d 
 | `activity` | `finish(activity)`: the game quit (`game.quit()`), so finish the activity (`ANativeActivity_finish`; call from the glue app thread while the activity holds its window — see `activity.zig`) and, once the backend's normal destroy teardown has run, end the process (`_exit(0)`) so the next launch is a cold start rather than a restore of a quit game. First call per process only | FP #979 |
 | `video` | MediaCodec decode: `VideoDecoder` (AMediaExtractor + AMediaCodec → AImageReader YUV_420_888 on a worker thread, a ring of tightened Y/U/V planes for the backend's GPU-YUV upload) and `decodeTrack` (the mp4's audio track → 48 kHz stereo i16 `Pcm`: multichannel layouts are downmixed ITU-R BS.775-style — L' = L + 0.707·C + 0.707·Ls, R' likewise, LFE dropped, normalised so it cannot clip; mono duplicated, stereo untouched; the layout comes from the output format's `channel-mask`, else the channel count's default — and the PCM is placed on the media timeline from the track's first presentation time: silence prepended when the audio starts late, the head trimmed when it starts early, so PCM frame 0 is media time 0, the player's clock origin), plus the pure, host-tested `yuv` (CPU YUV→RGBA; `Matrix` BT.601/BT.709, limited/full range — the decoder picks it from the stream's `ColorSpace`) and `planes` (row de-pad / NV12 de-interleave) helpers the desktop decoders share; pure NDK C API, links `libmediandk` | bgfx `src/video/{android,android_audio,yuv,planes}.zig` (FP #549) |
 
-Every JNI service takes the running `ANativeActivity*` as an opaque pointer; the JNI walks (`src/jni/*.c`) read `->vm` / `->clazz` through the NDK's own header, so a backend passes what it already holds. `aaudio` declares its `MixCallback` structurally (`*const fn (out: []i16, channels: u8) void`) so the package has no dependency on labelle-audio; the consumer asserts equality at comptime. `build.zig` also exports `addAndroidSysroot` / `resolveNdk` / `nativeAppGlueDir` / `isAndroidTarget` for consumers' build scripts.
+Every JNI service takes the running `ANativeActivity*` as an opaque pointer; the JNI walks (`src/jni/*.c`) read `->vm` / `->clazz` through the NDK's own header, so a backend passes what it already holds. `aaudio` declares its `MixCallback` structurally (`*const fn (out: []i16, channels: u8) void`) so the package has no dependency on labelle-audio; the consumer asserts equality at comptime. These helpers live in `platform.hook.zig`, and `build.zig` re-exports them as `addAndroidSysroot` / `resolveNdk` / `nativeAppGlueDir` / `isAndroidTarget` for consumers' build scripts. Renderers that still import `labelle_android` from their build script (labelle-bgfx before #303) keep working through these re-exports. New renderers take the settings from the platform provider instead (next section).
 
 Consumers: labelle-bgfx (from the PRs that land #149 phase 1a/1b, 1c and 1d). APK packaging moved here from the CLI (the provider below); APK asset access is still not implemented. Runtime acceptance is on-device (SM-T505), not cross-compilation alone.
 
@@ -153,6 +153,35 @@ The project's plugin pin therefore decides which labelle-android runs, for bgfx 
 | `renderer` | no | `"auto"` (since 0.5.0; was `"gles"`) | `gles`, `vulkan` or `auto` (Vulkan when the device reports Vulkan ≥ 1.1, else GLES). `"gles"` opts out of Vulkan. Always stamped into the manifest as `<meta-data android:name="labelle.renderer">` on `<application>`; `vulkan` and `auto` also add the optional `android.hardware.vulkan.version` `0x401000` (Vulkan 1.1) feature. GLES 3.0 stays a required feature as the fallback ([labelle-bgfx#172](https://github.com/labelle-toolkit/labelle-bgfx/issues/172) D2/D7). See [Choosing a renderer](docs/renderer.md) |
 
 The parse is strict: unknown keys, duplicate keys and wrong types are errors, and the file is validated before the provider does anything. `immersive_mode` and `load_assets_from_apk` are rejected here: the assembler reads them at generate time, so they stay in `project.labelle .android`. There is no `studio` block: `labelle android studio` is not part of this release. `version_name` names the bundle and stamps `android:versionName`; `versionCode` is `labelle bundle --build-number` (1 for `labelle build`).
+
+## Platform provider (build contract)
+
+labelle-android is the Android **platform provider** under the assembler's platform hook contract v1 (labelle-assembler#996, `docs/platform-providers.md` there). `plugin.labelle` declares:
+
+```zig
+.platform = .{ .contract = 1, .targets = .{"android"}, .module = "labelle_android" },
+```
+
+When a project lists the `android` plugin and generates for Android, the assembler stages `platform.hook.zig` next to the generated `build.zig` and calls it in two places:
+
+- **`configure`**, before the renderer's `b.dependency`. It resolves the NDK once and returns these `dep_options`:
+
+  | option | value |
+  |---|---|
+  | `android_ndk_sysroot` | `<ndk>/toolchains/llvm/prebuilt/<host>/sysroot` |
+  | `android_api` | `28`, the toolkit `min_sdk`: the `__ANDROID_API__` C is compiled against |
+  | `android_native_app_glue` | `<ndk>/sources/android/native_app_glue` |
+
+  A renderer receives these options when its `backend.manifest.v2.zon` lists them in `.platform_options`. Its build script then reads them with `b.option([]const u8, ...)`, and the per-arch include and lib dirs are `<sysroot>/usr/include/<triple>` and `<sysroot>/usr/lib/<triple>/<api>`. A renderer does not need a top-level `@import("labelle_android")` or a dependency on this package.
+- **`wire`**, once, on the game `.so`. It adds the per-API NDK library path and the `libc.txt` Zig needs to link against Bionic.
+
+The package's one module is injected as `platform_provider` into the game and into every renderer module that imports that key. The JNI/runtime therefore exists once. The module uses the game's `labelle-core`, which must be 3.2.0 or later for `core.platform`.
+
+**Diagnostics.** A missing NDK (`ANDROID_NDK_HOME`, else the greatest valid `ANDROID_HOME/ndk/<version>`), an NDK without `native_app_glue`, or a 32-bit ABI each stop the build with one message. The provider is only selected for Android, and this package's own `build.zig` does no NDK discovery for other targets, so desktop and Wasm builds never need an SDK.
+
+**Standalone renderer builds** (no assembler) pass the same three options as `-D` flags, for example `-Dandroid_ndk_sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dandroid_api=28 -Dandroid_native_app_glue=$ANDROID_NDK_HOME/sources/android/native_app_glue`.
+
+`tests/platform_hook/e2e.py` drives `configure` and `wire` exactly as a generated build does. With a fake NDK it checks arm64 and x86_64, a missing NDK, a missing glue dir and a 32-bit ABI. With `--real-ndk` it links a `libgame.so` for both arches.
 
 ## Guides
 
