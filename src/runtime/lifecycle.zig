@@ -53,6 +53,10 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
             /// The game's `init` ran (it runs once per process; a later
             /// instance or surface only restores).
             init_done: bool = false,
+            /// What `core.platform` was last told: `paused()` without a
+            /// `resumed()` since. `core.platform` is process-wide and keeps
+            /// its pause state across surfaces, so this is too.
+            platform_paused: bool = false,
         };
 
         pub const Event = union(enum) {
@@ -121,11 +125,11 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
                     },
                     .pause => if (!self.is_paused) {
                         self.is_paused = true;
-                        if (self.surface_up) self.host.paused();
+                        if (self.surface_up) self.syncPause();
                     },
                     .@"resume" => if (self.is_paused) {
                         self.is_paused = false;
-                        if (self.surface_up) self.host.resumed();
+                        if (self.surface_up) self.syncPause();
                     },
                     .destroy => {
                         self.down();
@@ -170,13 +174,26 @@ pub fn Lifecycle(comptime Id: type, comptime Window: type, comptime Host: type) 
                 }
                 self.host.surfaceCreated(window, self.width, self.height);
                 self.surface_up = true;
-                if (self.is_paused) self.host.paused();
+                self.syncPause();
                 if (!self.shared.init_done) {
                     self.shared.init_done = true;
                     self.host.gameInit();
                 } else {
                     self.host.gameSurfaceRestored();
                 }
+            }
+
+            /// Bring `core.platform`'s pause state in line with this
+            /// instance's, in either direction. Only the owner of the surface
+            /// speaks for the app. A pause or resume that arrives while this
+            /// instance has no surface is caught up here when it comes up:
+            /// returning from Home, RESUME usually arrives before
+            /// INIT_WINDOW, and dropping it left `core.platform` paused for
+            /// good, ignoring every later pause (labelle-bgfx#315).
+            fn syncPause(self: *Instance) void {
+                if (self.is_paused == self.shared.platform_paused) return;
+                self.shared.platform_paused = self.is_paused;
+                if (self.is_paused) self.host.paused() else self.host.resumed();
             }
 
             fn down(self: *Instance) void {
@@ -219,7 +236,7 @@ const Fake = struct {
         std.debug.assert(!self.locked);
         std.debug.assert(self.live != null);
         self.live = null;
-        self.renderer_paused = false;
+        // Like `core.platform`: the pause state outlives the surface.
         self.put("destroyed", .{});
     }
     pub fn surfaceResized(self: *Fake, w: i32, h: i32) void {
@@ -330,6 +347,49 @@ test "a window that arrives while paused comes up paused" {
     try testing.expect(a.idle());
 }
 
+test "pause, surface lost, resume, surface created: the resume is not lost (labelle-bgfx#315)" {
+    // Returning from Home: PAUSE while the surface is up, TERM_WINDOW,
+    // then RESUME before INIT_WINDOW. The resume must still reach
+    // `core.platform`, or it stays paused and ignores every later pause.
+    var host: Fake = .{};
+    defer host.deinit();
+    var shared: L.Shared = .{};
+    var a = L.Instance.begin(&shared, &host, 1);
+    a.handle(.{ .window_created = .{ .window = 10, .width = 1, .height = 1 } });
+    try host.expect("created:10:1x1 init");
+
+    a.handle(.pause);
+    a.handle(.window_destroyed);
+    a.handle(.@"resume");
+    try host.expect("paused lost destroyed");
+    try testing.expect(host.renderer_paused);
+
+    a.handle(.{ .window_created = .{ .window = 11, .width = 1, .height = 1 } });
+    try host.expect("created:11:1x1 resumed restored");
+    try testing.expect(!host.renderer_paused);
+    try testing.expect(!a.idle());
+
+    // The next trip to the background is reported again.
+    a.handle(.pause);
+    try host.expect("paused");
+    a.handle(.@"resume");
+    try host.expect("resumed");
+}
+
+test "a pause and resume both missed while the surface is down report nothing" {
+    var host: Fake = .{};
+    defer host.deinit();
+    var shared: L.Shared = .{};
+    var a = L.Instance.begin(&shared, &host, 1);
+    a.handle(.{ .window_created = .{ .window = 10, .width = 1, .height = 1 } });
+    a.handle(.window_destroyed);
+    a.handle(.pause);
+    a.handle(.@"resume");
+    a.handle(.{ .window_created = .{ .window = 11, .width = 1, .height = 1 } });
+    try host.expect("created:10:1x1 init lost destroyed created:11:1x1 restored");
+    try testing.expect(!host.renderer_paused);
+}
+
 test "destroy, then a new activity in the same process, same hooks (#143)" {
     var host: Fake = .{};
     defer host.deinit();
@@ -365,8 +425,11 @@ test "a second live instance takes over only after the first yields on its threa
     // re-claim (the context is reserved for the newer instance).
     try testing.expect(!a.poll());
     try host.expect("lost destroyed");
+    // The new instance is in the foreground: it takes back the pause the old
+    // one reported, or `core.platform` would stay paused (labelle-bgfx#315).
     try testing.expect(b.poll());
-    try host.expect("created:20:100x200 restored");
+    try host.expect("created:20:100x200 resumed restored");
+    try testing.expect(!host.renderer_paused);
     try testing.expect(!a.poll());
     try host.expect("");
 
