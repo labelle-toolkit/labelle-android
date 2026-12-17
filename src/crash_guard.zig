@@ -522,7 +522,7 @@ const DlsymFrames = struct {
     }
     pub fn noteTimeOnly(_: DlsymFrames) void {
         if (logOnce(&time_only_logged)) {
-            std.log.warn("crash guard: labelle_bgfx_frames_presented not found; using the time-only stable rule", .{});
+            std.log.warn("crash guard: no renderer frame counter (labelle_renderer_frames_presented / labelle_bgfx_frames_presented); using the time-only stable rule", .{});
         }
     }
 };

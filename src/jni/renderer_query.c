@@ -322,14 +322,19 @@ int labelle_android_version_code(const void *activity_ptr, long long *out) {
 }
 
 // The crash guard's stable rule (labelle-android#28) counts presented frames
-// through labelle-bgfx's generic export (labelle-toolkit/labelle-bgfx#182):
+// through the renderer's generic export, the renderer-neutral name first
+// (labelle-android#60):
+//   uint64_t labelle_renderer_frames_presented(void);
+// then labelle-bgfx's original one (labelle-toolkit/labelle-bgfx#182), kept
+// for one release after labelle-bgfx#303:
 //   uint64_t labelle_bgfx_frames_presented(void);
-// looked up at RUNTIME, so labelle-android has no build dependency on
-// labelle-bgfx and still links for other backends. Writes the count to
-// `*out` and returns 1, or returns 0 when the symbol is not exported.
+// Looked up at RUNTIME, so labelle-android has no build dependency on a
+// renderer and still links for any backend. Writes the count to `*out` and
+// returns 1, or returns 0 when neither symbol is exported.
 int labelle_android_frames_presented(uint64_t *out) {
     typedef uint64_t (*frames_fn)(void);
-    frames_fn fn = (frames_fn)dlsym(RTLD_DEFAULT, "labelle_bgfx_frames_presented");
+    frames_fn fn = (frames_fn)dlsym(RTLD_DEFAULT, "labelle_renderer_frames_presented");
+    if (fn == NULL) fn = (frames_fn)dlsym(RTLD_DEFAULT, "labelle_bgfx_frames_presented");
     if (fn == NULL || out == NULL) return 0;
     *out = fn();
     return 1;

@@ -183,6 +183,50 @@ The package's one module is injected as `platform_provider` into the game and in
 
 `tests/platform_hook/e2e.py` drives `configure` and `wire` exactly as a generated build does. With a fake NDK it checks arm64 and x86_64, a missing NDK, a missing glue dir and a 32-bit ABI. With `--real-ndk` it links a `libgame.so` for both arches.
 
+## NativeActivity runtime (`runtime`, labelle-android#60)
+
+labelle-android owns the NativeActivity loop that labelle-bgfx's `src/android_app.zig` used to carry. It drives the renderer only through `core.platform` (labelle-core >= 3.2.0), and the engine only through the game's callbacks.
+
+- **`runtime.surface_owner`**: the #143 arbiter, moved from labelle-bgfx. It allows one renderer context per process and keeps it thread-affine; the newest instance wins, and the owner always releases on its own thread.
+- **`runtime.lifecycle`**: glue events to `core.platform`:
+
+  | glue | runtime |
+  |---|---|
+  | `INIT_WINDOW` (context granted) | `surfaceCreated(window, live size)`, then the game's init (once per process) or surface-restored |
+  | `TERM_WINDOW` / `DESTROY` / yield to a newer instance | the game's surface-lost, then `surfaceDestroyed()` |
+  | `WINDOW_RESIZED` / `CONFIG_CHANGED` / `CONTENT_RECT_CHANGED` | `surfaceResized(live size)` |
+  | `PAUSE` / `STOP` / `LOST_FOCUS` | `paused()`; `RESUME` / `START` / `GAINED_FOCUS` call `resumed()` |
+
+  `core.platform.teardown()` is never called. The engine outlives the activity, and `teardown` would clear the renderer hooks the next instance needs. The process mutex is never held while the renderer comes up or goes down. All of this is host-tested against a fake renderer.
+- **`runtime.app`**: the Android glue.
+  - The loop polls the looper; while waiting for the handoff it uses short polls, or parks.
+  - The UI-thread focus hook runs the immersive re-hide and the #127 relayout.
+  - Every input event goes to the `core.android` listeners.
+  - Launch extras are applied before the loop.
+  - When the game quits, the runtime finishes the activity (FP#979).
+
+**Off by default.** The runtime is only compiled in, and `android_main` plus the accessors only exported, when the game root opts in. The generated `main.zig` will do this after labelle-bgfx#303 (assembler side):
+
+```zig
+pub const labelle_android_runtime = true;
+pub const labelle_core = @import("labelle-core"); // >= 3.2.0
+```
+
+The game then registers its callbacks on `labelle_android.runtime.active`. They keep the names the bgfx shell used: `setInitCallback`, `setTickCallback`, `setSurfaceLostCallback`, `setSurfaceRestoredCallback` and `setImmersiveCallback`. The renderer registers four things:
+- `core.platform.setRendererHooks`;
+- a `core.android` input listener;
+- `setTextInputSource`, for its on-screen-keyboard text field;
+- `setQuitQuery`.
+
+A game root that declares `labelle_provides_android_main = true` keeps its own `android_main` and calls `runtime.active.run(app)`.
+
+**C ABI.** The accessors are exported under the renderer-neutral names `labelle_platform_{display_scale,internal_data_path,is_debuggable,system_locale,get_native_activity}`. They are also exported as `labelle_bgfx_*` aliases. The crash guard counts frames through `labelle_renderer_frames_presented`, falling back to `labelle_bgfx_frames_presented`.
+
+**Compatibility window**
+- labelle-android 0.11.0 ships the runtime off, so labelle-bgfx <= 0.56 keeps its own shell and its own exports, with no duplicate symbols.
+- labelle-bgfx#303 requires >= 0.11.0. It registers `RendererHooks` and the seams, and the generated main turns the runtime on (labelle-bgfx#303 / labelle-assembler#997).
+- The `labelle_bgfx_*` aliases and the frame-counter fallback are dropped in the labelle-android release after #303.
+
 ## Guides
 
 - [Choosing a renderer](docs/renderer.md): the `renderer` setting, how the renderer is resolved at launch, the GLES fallback, the log lines and the Vulkan crash guard.
