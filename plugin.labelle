@@ -32,6 +32,13 @@
     .command_contract = ">=1.2.0 <1.4.1",
     .namespace = "android",
     .targets = .{"android"},
+    // Platform provider (labelle-assembler#996 contract v1, labelle-android#59).
+    // The assembler calls `platform.hook.zig` `configure` before the renderer
+    // dependency (NDK sysroot, API level and native_app_glue, forwarded to a
+    // renderer that lists them in `.platform_options`) and `wire` on the game
+    // `.so`, and injects this package's one module as `platform_provider` so
+    // the renderer and the game share a single JNI/runtime instance.
+    .platform = .{ .contract = 1, .targets = .{"android"}, .module = "labelle_android" },
     .commands = .{
         .{ .name = "doctor", .build_step = "install-provider", .executable = "bin/labelle-android", .help = "Check the Android SDK/NDK/JDK (--json; --fix is accepted and ignored)", .needs_project = false },
         .{ .name = "run", .build_step = "install-provider", .executable = "bin/labelle-android", .help = "Install and launch the built APK (--device, --apk)", .needs_project = true },
