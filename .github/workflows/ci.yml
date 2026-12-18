@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly and manual runs include the macOS legs (labelle-toolkit/labelle-assembler#1036).
+  schedule:
+    - cron: '31 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only on a push to main, the nightly run and a manual dispatch,
+        # never on a pull request: its runner queue cancelled about a quarter
+        # of macOS jobs (labelle-toolkit/labelle-assembler#1036). A macOS
+        # failure on main is a follow-up fix, not a PR blocker.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -112,7 +120,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only on a push to main, the nightly run and a manual dispatch,
+        # never on a pull request: its runner queue cancelled about a quarter
+        # of macOS jobs (labelle-toolkit/labelle-assembler#1036). A macOS
+        # failure on main is a follow-up fix, not a PR blocker.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
